@@ -80,6 +80,11 @@ change a task's text.
 
 > ⚠️ Smart add only fills blanks (`worker/index.js:111`). It runs after the item is saved, so it must never overwrite a date or size the user already set by hand.
 
+`backfill` (`worker/index.js`) is a one-time catch-up run from the cron: it sizes to-dos that were
+added before the Claude key existed, up to 8 per tick, then sets `settings.backfill = 'done'` and stops.
+
+> ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
+
 > ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
 
 ## Time zones
