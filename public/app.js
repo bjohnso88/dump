@@ -279,6 +279,9 @@ function editor(item) {
     acts.append(
       button(item.doneAt ? 'Not done' : 'Mark done', () => { editing = null; toggleDone(item); }),
       button('→ Idea', () => { editing = null; undoable(item, { kind: 'idea' }, 'Moved to ideas.'); }),
+      item.steps?.length
+        ? button('Clear steps', () => undoable(item, { steps: null }, 'Steps cleared.'))
+        : button('Break into steps', () => breakDown(item)),
     );
   } else {
     acts.append(button('→ To-do', () => {
@@ -308,6 +311,52 @@ function toggleDone(item) {
   undoable(item, { doneAt: Date.now() }, NICE[Math.floor(Math.random() * NICE.length)]);
 }
 
+// ---------- Steps: a checklist under a task ----------
+async function breakDown(item) {
+  toast('Breaking it down…');
+  try {
+    merge(await api('POST', '/items/' + encodeURIComponent(item.id) + '/steps'));
+    toast('Here are your steps. Start with the first one.');
+  } catch (e) {
+    if (e.message !== 'auth') toast("Couldn't break it down right now.");
+  }
+  render();
+}
+
+// Quick taps on steps: update here at once, and send the saves to the server one after another
+// without letting a slower reply overwrite a newer tap.
+let stepSaves = Promise.resolve();
+function saveSteps(item, steps) {
+  item.steps = steps;
+  item.askOpen = false;
+  cache();
+  render();
+  stepSaves = stepSaves.then(() => api('PATCH', '/items/' + encodeURIComponent(item.id), { steps }))
+    .catch((e) => { if (e.message !== 'auth') toast("Couldn't save. Check your signal."); });
+}
+
+function checklist(item, readOnly) {
+  const box = el('div', 'steps');
+  const done = item.steps.filter((x) => x.done).length;
+  box.append(el('span', 'steps-count', `${done} of ${item.steps.length} steps`));
+  item.steps.forEach((step, i) => {
+    const line = el('div', 'stepline' + (step.done ? ' done' : ''));
+    line.append(el('span', 'stepbox', step.done ? '✓' : ''), el('span', '', step.t));
+    if (!readOnly) {
+      line.onclick = (e) => {
+        e.stopPropagation();
+        const steps = item.steps.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
+        saveSteps(item, steps);
+        if (!item.doneAt && steps.every((x) => x.done)) {
+          toast('All steps done.', { label: 'Mark done', fn: () => toggleDone(item) });
+        }
+      };
+    }
+    box.append(line);
+  });
+  return box;
+}
+
 // A row. Circle = done, tap the task = edit panel, swipe left = delete (with Undo).
 function li(item, buttons = [], opts = {}) {
   const e = el('li');
@@ -317,6 +366,7 @@ function li(item, buttons = [], opts = {}) {
   if (item.kind === 'todo' && !opts.plain) e.append(button(item.doneAt ? '✓' : '', () => toggleDone(item), 'check'));
   const body = el('div', 'body');
   body.append(el('span', 'text', item.text));
+  if (item.kind === 'todo' && item.steps?.length) body.append(checklist(item, opts.plain));
   if (opts.why) body.append(el('span', 'why', opts.why));
   if (opts.step) body.append(el('span', 'step', 'First step: ' + opts.step));
   if (item.kind === 'todo' && !item.doneAt && !opts.plain) body.append(meta(item));
@@ -339,7 +389,7 @@ function makeDeletable(e, id) {
   let startX = 0, startY = 0, dx = 0, mode = null, skip = false, swiped = false;
 
   e.addEventListener('touchstart', (ev) => {
-    skip = !!ev.target.closest('.editor, button');
+    skip = !!ev.target.closest('.editor, .steps, button');
     if (skip) return;
     startX = ev.touches[0].clientX;
     startY = ev.touches[0].clientY;
@@ -388,12 +438,7 @@ function staleCards(main) {
     const row = el('div', 'row');
     row.append(
       button('Do it', () => { change(item, {}); toast('Okay. It stays.'); }),
-      button('Shrink', async () => {
-        toast('Shrinking…');
-        try { merge(await api('POST', '/items/' + encodeURIComponent(item.id) + '/shrink')); toast('Smaller now.'); }
-        catch { toast("Couldn't shrink it right now."); }
-        render();
-      }),
+      button('Break it down', () => breakDown(item)),
       button('Drop', () => { remove(item.id, 'Dropped. No guilt.'); render(); }),
     );
     card.append(row);

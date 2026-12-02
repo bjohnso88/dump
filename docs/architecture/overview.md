@@ -11,6 +11,7 @@ sources:
   - code: worker/time.js
   - code: worker/dates.js
   - code: migrations/0001_init.sql
+  - code: migrations/0002_steps.sql
   - code: public/app.js
   - code: public/index.html
   - code: public/style.css
@@ -64,7 +65,7 @@ anything finished in the last 8 days.
 
 Three calls, all in `worker/claude.js`, all on `claude-haiku-5-5` with `effort: low`
 and a JSON schema output: smart add (due date + size), prioritize (top 3 + first step),
-shrink (a smaller version of a stale task). Each returns `null` on any failure and the
+break it down (3 to 5 steps stored as a checklist in `items.steps`, JSON `[{t, done}]`, added by `migrations/0002_steps.sql`; the task text stays as the heading). Each returns `null` on any failure and the
 caller carries on: no date, or `plainPick` (due soonest, then oldest; `worker/index.js:41`).
 
 > ⚠️ Haiku 5.5 thinks by default and thinking counts toward `max_tokens`, so keep the 2000 cap (`worker/claude.js:6`). A small cap ends in `stop_reason: max_tokens` with no text.
@@ -84,6 +85,8 @@ change a task's text.
 added before the Claude key existed, up to 8 per tick, then sets `settings.backfill = 'done'` and stops.
 
 > ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
+
+> ⚠️ Step ticks go through `saveSteps` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveSteps` chains the PATCHes and ignores the replies.
 
 > ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
 
