@@ -235,6 +235,39 @@ export async function tick(env, now = Date.now()) {
   return msg;
 }
 
+// One-time catch-up: give older to-dos (added before the Claude key existed) a size, and a
+// date if their text names one. Dates are read relative to when the task was written, not today.
+// Runs a few per cron tick, sends nothing, and switches itself off when nothing is left.
+export async function backfill(env, now = Date.now()) {
+  const s = await getSettings(env);
+  if (s.backfill === 'done' || !env.ANTHROPIC_API_KEY) return 'off';
+  const tz = safeTz(s.tz);
+  const skip = JSON.parse(s.backfill_skip || '[]');
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL AND size IS NULL AND created_at < ?
+     ORDER BY created_at LIMIT 50`).bind(now - 10 * 60000).all();
+  const batch = results.filter((r) => !skip.includes(r.id)).slice(0, 8);
+  if (!batch.length) {
+    await setSetting(env, 'backfill', 'done');
+    return 'done';
+  }
+  let sized = 0;
+  for (const row of batch) {
+    const L = localParts(row.created_at, tz);
+    const got = await smartParse(env, row.text, L, tz);
+    if (!got?.size) { skip.push(row.id); continue; } // don't retry this one forever
+    const due = row.due ?? got.due ?? readDeadline(row.text, L);
+    const dueAt = dueToUtc(due, tz);
+    // A deadline that already passed gets no "Now-ish" ping.
+    const past = dueAt != null && dueAt < now;
+    await env.DB.prepare(`UPDATE items SET size = ?, due = ?, due_at = ?, reminded_at = ? WHERE id = ? AND size IS NULL`)
+      .bind(got.size, due, dueAt, past ? now : row.reminded_at, row.id).run();
+    sized++;
+  }
+  await setSetting(env, 'backfill_skip', JSON.stringify(skip));
+  return { sized, skipped: batch.length - sized };
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -248,6 +281,9 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(tick(env).then((r) => console.log('tick', JSON.stringify(r))));
+    ctx.waitUntil((async () => {
+      console.log('tick', JSON.stringify(await tick(env)));
+      console.log('backfill', JSON.stringify(await backfill(env)));
+    })());
   },
 };
