@@ -11,8 +11,11 @@ A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone
 - **Prioritize:** tap it, pick your energy (low / med / high), get your top 3 with one line on why,
   plus a tiny first step for #1. Everything else folds into "Later".
 - **Reminders** (web push): a morning nudge at the time you set, a ping at a task's due time, and a
-  one-time "Still want this?" for anything untouched 5+ days (Do it / Shrink / Drop in the app).
+  one-time "Still want this?" for anything untouched 5+ days (Do it / Break it down / Drop in the app).
   Quiet 10pm to 8am. Never more than 4 a day.
+- **Break it down:** tap a task → **Break into steps** (or **Break it down** on a "Still want this?" card).
+  Claude writes 3 to 5 small steps as a checklist under the task. Tick them off; when the last one is
+  done, Dump offers to mark the whole task done.
 - **Wrap up** shows today's wins, then lets you keep or drop what's left.
 - **This week** shows what you finished in the last 7 days.
 
@@ -47,7 +50,7 @@ There are five keys. None of them is in this repository, and none should ever be
 | Key | What it does | Where it lives | Who makes it |
 |---|---|---|---|
 | `AUTH_TOKEN` | Your login key. Paste it into Dump once per device | Worker secret, and in each browser you unlocked | You (any long random text) |
-| `ANTHROPIC_API_KEY` | Lets Dump call Claude (smart dates, Prioritize, Shrink) | Worker secret | You, at console.anthropic.com → API Keys |
+| `ANTHROPIC_API_KEY` | Lets Dump call Claude (smart dates, Prioritize, Break it down) | Worker secret | You, at console.anthropic.com → API Keys |
 | `VAPID_PUBLIC_KEY` | Push notifications, public half. The app reads it from the server | Worker secret | Already made (`npm run vapid`) |
 | `VAPID_PRIVATE_KEY` | Push notifications, private half. Signs every push | Worker secret | Already made, nobody has seen it |
 | Cloudflare API token | Lets Claude (or you) run `wrangler deploy` | Cloudflare dashboard → My Profile → API Tokens. A copy is saved in the "dump" cloud environment for Claude sessions | You made it |

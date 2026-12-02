@@ -95,11 +95,13 @@ export async function prioritize(env, list, energy, L, tz) {
   return top.length ? { top, firstStep: String(out.first_step || '').slice(0, 100) } : null;
 }
 
-// ---- 3. Shrink ----
-const SHRINK_SYSTEM = `Rewrite this to-do as a much smaller version that takes under 10 minutes and still moves it forward. At most 8 words, start with a verb, keep the person's words where you can. Reply only with the JSON.`;
+// ---- 3. Break it down ----
+const STEPS_SYSTEM = `Break this to-do into 3 to 5 small, concrete steps that together get it done, in order.
+Each step: at most 8 words, starts with a verb, one physical action. The first step takes under 5 minutes.
+Keep the person's own words where you can. Reply only with the JSON.`;
 
-export async function shrink(env, text) {
-  const out = await ask(env, SHRINK_SYSTEM, text, obj({ text: { type: 'string' } }));
-  const t = out?.text?.trim();
-  return t ? t.slice(0, 200) : null;
+export async function breakDown(env, text) {
+  const out = await ask(env, STEPS_SYSTEM, text, obj({ steps: { type: 'array', items: { type: 'string' } } }));
+  const steps = (out?.steps || []).map((t) => String(t).trim().slice(0, 120)).filter(Boolean).slice(0, 6);
+  return steps.length >= 2 ? steps : null;
 }

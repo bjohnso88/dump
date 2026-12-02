@@ -11,6 +11,7 @@ sources:
   - code: worker/time.js
   - code: worker/dates.js
   - code: migrations/0001_init.sql
+  - code: migrations/0002_steps.sql
   - code: public/app.js
   - code: public/index.html
   - code: public/style.css
@@ -64,7 +65,7 @@ anything finished in the last 8 days.
 
 Three calls, all in `worker/claude.js`, all on `claude-haiku-5-5` with `effort: low`
 and a JSON schema output: smart add (due date + size), prioritize (top 3 + first step),
-shrink (a smaller version of a stale task). Each returns `null` on any failure and the
+break it down (3 to 5 steps stored as a checklist in `items.steps`, JSON `[{t, done}]`, added by `migrations/0002_steps.sql`; the task text stays as the heading). Each returns `null` on any failure and the
 caller carries on: no date, or `plainPick` (due soonest, then oldest; `worker/index.js:41`).
 
 > ⚠️ Haiku 5.5 thinks by default and thinking counts toward `max_tokens`, so keep the 2000 cap (`worker/claude.js:6`). A small cap ends in `stop_reason: max_tokens` with no text.

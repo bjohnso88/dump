@@ -21,7 +21,7 @@ The cron (`*/5 * * * *`) calls `tick`, then the one-time `backfill` described in
    hours of the set time, once a day), then one "Still want this?" for the task
    untouched longest (5+ days, once per task ever, at most one a day).
 
-A "Still want this?" also sets `ask_open = 1`, which shows the Do it / Shrink / Drop card
+A "Still want this?" also sets `ask_open = 1`, which shows the Do it / Break it down / Drop card
 in the app. Any edit to the item clears it. See [[overview]] for the data model.
 
 > ⚠️ One notification per cron run is deliberate. It keeps the daily cap simple and stops a due ping, the morning nudge and a stale nudge landing together.
@@ -41,7 +41,7 @@ The subject is the `VAPID_SUBJECT` var.
 
 > ⚠️ Push services answer 404/410 for dead subscriptions; `sendToAll` deletes those rows. Other errors are only logged (`npx wrangler tail`).
 
-> ⚠️ iPhone push only works from the home-screen install, and iOS shows no notification action buttons. That is why Do it / Shrink / Drop live in the app, not in the notification.
+> ⚠️ iPhone push only works from the home-screen install, and iOS shows no notification action buttons. That is why Do it / Break it down / Drop live in the app, not in the notification.
 
 `public/sw.js` shows the notification and focuses or opens the app on tap. The app
 re-posts its subscription on every load (`checkPush`, `public/app.js:597`) so a wiped

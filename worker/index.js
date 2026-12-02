@@ -1,5 +1,5 @@
 // Dump v2 Worker: serves the app (static assets), a small JSON API on D1, and the reminder cron.
-import { smartParse, prioritize, shrink } from './claude.js';
+import { smartParse, prioritize, breakDown } from './claude.js';
 import { sendToAll } from './push.js';
 import { serveStatic } from './static.js';
 import { readDeadline } from './dates.js';
@@ -33,8 +33,17 @@ const setSetting = (env, k, v) =>
 // ---------- items ----------
 const toItem = (r) => r && ({
   id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, doneAt: r.done_at,
-  due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open,
+  due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open, steps: parseSteps(r.steps),
 });
+function parseSteps(v) {
+  try { const a = JSON.parse(v || 'null'); return Array.isArray(a) && a.length ? a : null; } catch { return null; }
+}
+// Checklist from the app: [{t, done}], at most 10 steps. Anything else clears it.
+function cleanSteps(a) {
+  if (!Array.isArray(a)) return null;
+  const out = a.slice(0, 10).map((x) => ({ t: String(x?.t || '').trim().slice(0, 120), done: !!x?.done })).filter((x) => x.t);
+  return out.length ? JSON.stringify(out) : null;
+}
 const getRow = (env, id) => env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(id).first();
 const openTodos = async (env) =>
   (await env.DB.prepare("SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL ORDER BY created_at LIMIT 100").all()).results;
@@ -99,7 +108,7 @@ async function route(req, env, url, ctx) {
     return json({ ok: true, count: stmts.length });
   }
 
-  let mm = p.match(/^\/items\/([^/]+)(\/smart|\/shrink)?$/);
+  let mm = p.match(/^\/items\/([^/]+)(\/smart|\/steps)?$/);
   if (mm) {
     const id = decodeURIComponent(mm[1]);
     const row = await getRow(env, id);
@@ -124,11 +133,12 @@ async function route(req, env, url, ctx) {
       return json(toItem(await getRow(env, id)));
     }
 
-    if (m === 'POST' && mm[2] === '/shrink') {
-      const text = await shrink(env, row.text);
-      if (!text) return json({ error: 'no shrink' }, 502);
-      await env.DB.prepare("UPDATE items SET text = ?, size = 'quick', touched_at = ?, ask_open = 0 WHERE id = ?")
-        .bind(text, now, id).run();
+    if (m === 'POST' && mm[2] === '/steps') {
+      // Break a task into a checklist of small steps. The task itself stays as the heading.
+      const steps = await breakDown(env, row.text);
+      if (!steps) return json({ error: 'no steps' }, 502);
+      await env.DB.prepare('UPDATE items SET steps = ?, touched_at = ?, ask_open = 0 WHERE id = ?')
+        .bind(JSON.stringify(steps.map((t) => ({ t, done: false }))), now, id).run();
       return json(toItem(await getRow(env, id)));
     }
 
@@ -139,6 +149,7 @@ async function route(req, env, url, ctx) {
       if ('kind' in body) { sets.push('kind = ?'); vals.push(body.kind === 'idea' ? 'idea' : 'todo'); }
       if ('doneAt' in body) { sets.push('done_at = ?'); vals.push(body.doneAt ? Number(body.doneAt) : null); }
       if ('size' in body) { sets.push('size = ?'); vals.push(SIZES.includes(body.size) ? body.size : null); }
+      if ('steps' in body) { sets.push('steps = ?'); vals.push(cleanSteps(body.steps)); }
       if ('due' in body) {
         const due = DUE_RE.test(body.due || '') ? body.due : null;
         sets.push('due = ?', 'due_at = ?', 'reminded_at = NULL');
@@ -214,7 +225,7 @@ async function nextMessage(env, s, tz, L, now) {
     if (old) {
       await env.DB.prepare('UPDATE items SET asked_at = ?, ask_open = 1 WHERE id = ?').bind(now, old.id).run();
       await setSetting(env, 'stale_date', L.date);
-      return { title: 'Still want this?', body: `${old.text}: do it, shrink it, or drop it.`, tag: `stale-${old.id}` };
+      return { title: 'Still want this?', body: `${old.text}: do it, break it down, or drop it.`, tag: `stale-${old.id}` };
     }
   }
   return null;
