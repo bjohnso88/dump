@@ -12,7 +12,7 @@ sources:
 verified_at: 52257b6
 ---
 
-The cron (`*/5 * * * *`) calls `tick` (`worker/index.js:218`). Rules, in order:
+The cron (`*/5 * * * *`) calls `tick`, then the one-time `backfill` described in [[overview]] (`worker/index.js`). Rules, in order:
 
 1. Quiet 22:00 to 08:00 in the user's zone: send nothing.
 2. Already 4 rows in `sent` since local midnight: send nothing.
