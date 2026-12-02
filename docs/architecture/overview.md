@@ -86,6 +86,8 @@ added before the Claude key existed, up to 8 per tick, then sets `settings.backf
 
 > ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
 
+> ⚠️ Step ticks go through `saveSteps` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveSteps` chains the PATCHes and ignores the replies.
+
 > ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
 
 ## Time zones
