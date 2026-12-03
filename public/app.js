@@ -2,7 +2,7 @@
 // A copy of the list is kept in localStorage so the app opens instantly and works on bad signal.
 
 // ---------- Data ----------
-// Item: { id, text, kind: 'todo'|'idea', createdAt, doneAt, due: 'YYYY-MM-DD[THH:MM]'|null,
+// Item: { id, text, kind: 'todo'|'idea'|'goal' (goal = Long term tab), createdAt, doneAt, due: 'YYYY-MM-DD[THH:MM]'|null,
 //         size: 'quick'|'medium'|'big'|null, askOpen }
 let token = localStorage.getItem('dump-key');
 let items = JSON.parse(localStorage.getItem('dump-cache') || '[]');
@@ -314,14 +314,25 @@ function editor(item) {
     acts.append(
       button(item.doneAt ? 'Not done' : 'Mark done', () => { editing = null; toggleDone(item); }),
       button('→ Idea', () => { editing = null; undoable(item, { kind: 'idea' }, 'Moved to ideas.'); }),
+      button('→ Long term', () => { editing = null; undoable(item, { kind: 'goal' }, 'Moved to long term.'); }),
+      item.steps?.length
+        ? button('Clear steps', () => undoable(item, { steps: null }, 'Steps cleared.'))
+        : button('Break into steps', () => breakDown(item)),
+    );
+  } else if (item.kind === 'goal') {
+    acts.append(
+      button(item.doneAt ? 'Not done' : 'Mark done', () => { editing = null; toggleDone(item); }),
+      button('→ To-do', () => { editing = null; undoable(item, { kind: 'todo' }, 'Moved to to-dos.'); smart(item.id); }),
+      button('→ Idea', () => { editing = null; undoable(item, { kind: 'idea' }, 'Moved to ideas.'); }),
       item.steps?.length
         ? button('Clear steps', () => undoable(item, { steps: null }, 'Steps cleared.'))
         : button('Break into steps', () => breakDown(item)),
     );
   } else {
-    acts.append(button('→ To-do', () => {
-      editing = null; undoable(item, { kind: 'todo' }, 'Moved to to-dos.'); smart(item.id);
-    }));
+    acts.append(
+      button('→ To-do', () => { editing = null; undoable(item, { kind: 'todo' }, 'Moved to to-dos.'); smart(item.id); }),
+      button('→ Long term', () => { editing = null; undoable(item, { kind: 'goal' }, 'Moved to long term.'); }),
+    );
   }
   acts.append(
     button('Delete', () => { remove(item.id); render(); }, 'danger'),
@@ -398,10 +409,10 @@ function li(item, buttons = [], opts = {}) {
   e.dataset.id = item.id;
   if (item.doneAt) e.classList.add('done');
   if (editing === item.id) e.classList.add('open');
-  if (item.kind === 'todo' && !opts.plain) e.append(button(item.doneAt ? '✓' : '', () => toggleDone(item), 'check'));
+  if ((item.kind === 'todo' || item.kind === 'goal') && !opts.plain) e.append(button(item.doneAt ? '✓' : '', () => toggleDone(item), 'check'));
   const body = el('div', 'body');
   body.append(el('span', 'text', item.text));
-  if (item.kind === 'todo' && item.steps?.length) body.append(checklist(item, opts.plain));
+  if (item.kind !== 'idea' && item.steps?.length) body.append(checklist(item, opts.plain));
   if (opts.why) body.append(el('span', 'why', opts.why));
   if (opts.step) body.append(el('span', 'step', 'First step: ' + opts.step));
   if (item.kind === 'todo' && !item.doneAt && !opts.plain) body.append(meta(item));
@@ -595,6 +606,19 @@ function renderIdeas(main) {
   main.append(ul);
 }
 
+// Long term: real goals, just not for now. No reminders, not in Prioritize; break them into steps.
+function renderGoals(main) {
+  const open = items.filter((i) => i.kind === 'goal' && !i.doneAt);
+  const done = items.filter((i) => i.kind === 'goal' && i.doneAt);
+  if (!open.length && !done.length) {
+    return main.append(empty('Nothing long term yet. Start with "long term:" to save a goal.'));
+  }
+  const ul = el('ul');
+  [...open, ...done].forEach((i) => { const e = li(i); makeDeletable(e, i.id); ul.append(e); });
+  main.append(ul);
+  main.append(el('p', 'hint', 'Tap a goal to break it into steps, or move it to To-do when it\'s time.'));
+}
+
 function renderWeek(main) {
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const done = items
@@ -660,7 +684,8 @@ function renderSearch(main) {
   const groups = [
     ['To-do', hits.filter((i) => i.kind === 'todo' && !i.doneAt)],
     ['Ideas', hits.filter((i) => i.kind === 'idea')],
-    ['Done', hits.filter((i) => i.kind === 'todo' && i.doneAt).sort((a, b) => b.doneAt - a.doneAt)],
+    ['Long term', hits.filter((i) => i.kind === 'goal' && !i.doneAt)],
+    ['Done', hits.filter((i) => i.kind !== 'idea' && i.doneAt).sort((a, b) => b.doneAt - a.doneAt)],
   ];
   for (const [label, list] of groups) {
     if (!list.length) continue;
@@ -692,7 +717,7 @@ function render() {
   if (!token) return renderKey(main);
   counts();
   if (query.trim()) return renderSearch(main);
-  ({ todo: renderTodo, ideas: renderIdeas, week: renderWeek, wrap: renderWrap })[view](main);
+  ({ todo: renderTodo, ideas: renderIdeas, goals: renderGoals, week: renderWeek, wrap: renderWrap })[view](main);
 }
 
 // How many open to-dos and ideas there are, shown as a small number on the To-do and Ideas tabs.
@@ -700,6 +725,7 @@ function counts() {
   const n = {
     todo: items.filter((i) => i.kind === 'todo' && !i.doneAt && !isPushed(i)).length,
     ideas: items.filter((i) => i.kind === 'idea').length,
+    goals: items.filter((i) => i.kind === 'goal' && !i.doneAt).length,
   };
   for (const [v, c] of Object.entries(n)) {
     const b = document.querySelector(`nav button[data-view="${v}"]`);
@@ -762,9 +788,10 @@ $('#add').onsubmit = (e) => {
   if (!text || !token) return;
 
   let kind = 'todo';
-  if (/^idea:/i.test(text)) {
-    kind = 'idea';
-    text = text.slice(5).trim();
+  const prefix = text.match(/^(idea|long[ -]?term|goal|lt)\s*:/i);
+  if (prefix) {
+    kind = /^idea/i.test(prefix[1]) ? 'idea' : 'goal';
+    text = text.slice(prefix[0].length).trim();
     if (!text) return;
   }
 
@@ -773,7 +800,7 @@ $('#add').onsubmit = (e) => {
   queue.push(item);
   cache();
   box.value = '';
-  toast(kind === 'idea' ? 'Saved to ideas.' : 'Got it.');
+  toast(kind === 'idea' ? 'Saved to ideas.' : kind === 'goal' ? 'Saved to long term.' : 'Got it.');
   render();
   box.focus();
   flushQueue().then(render);

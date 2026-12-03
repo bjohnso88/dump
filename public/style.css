@@ -53,7 +53,7 @@ body {
 }
 #box:focus { border-color: var(--accent); }
 
-nav { display: flex; gap: 6px; margin: 8px 0 10px; }
+nav { display: flex; gap: 4px; margin: 8px 0 10px; }
 nav button {
   flex: 1;
   min-height: 48px;
@@ -61,7 +61,9 @@ nav button {
   border-radius: 12px;
   background: transparent;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 14px;
+  padding: 0 4px;
+  line-height: 1.15;
 }
 nav button.on { background: var(--card); color: var(--text); font-weight: 600; }
 

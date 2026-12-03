@@ -2,7 +2,9 @@
 
 A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone and laptop.
 
-- Type anything → it's a to-do. Start with `idea:` → it goes to Ideas.
+- Type anything → it's a to-do. Start with `idea:` → it goes to Ideas (maybes). Start with
+  `long term:` (or `goal:`) → it goes to Long term (real goals, just not now: no reminders, can be
+  broken into steps and marked done).
 - Tap the circle to mark a to-do done; tap the task to edit it. Swipe left to delete. Every delete
   shows **Undo** for 10 seconds (so do marking done and moving to/from Ideas), and holding a row no longer deletes it.
 - **Search:** the bar under the tabs finds to-dos and ideas (and anything finished in the last week).
