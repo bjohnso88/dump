@@ -12,6 +12,7 @@ sources:
   - code: worker/dates.js
   - code: migrations/0001_init.sql
   - code: migrations/0002_steps.sql
+  - code: migrations/0003_snooze.sql
   - code: public/app.js
   - code: public/index.html
   - code: public/style.css
@@ -87,6 +88,13 @@ added before the Claude key existed, up to 8 per tick, then sets `settings.backf
 > ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
 
 > ⚠️ Step ticks go through `saveSteps` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveSteps` chains the PATCHes and ignores the replies.
+
+**Push back** sets `items.snoozed_until` (a local `YYYY-MM-DD`, `migrations/0003_snooze.sql`). Until that day
+the to-do sits in a folded "Pushed back" section and is left out of the list, the tab count, Prioritize, the
+morning top 3 and the "Still want this?" nudge (`openTodos` and the stale query in `worker/index.js`;
+`isPushed` in `public/app.js`). A deadline earlier than the new day moves to that day, keeping its time.
+
+> ⚠️ "Pushed until X" is compared as a local date string against today's local date, on the server too (`L.date`). Never compare it with UTC dates or timestamps, or tasks come back a day early or late.
 
 > ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
 

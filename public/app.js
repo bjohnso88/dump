@@ -207,9 +207,24 @@ function dueLabel(due) {
   return label;
 }
 
+// ---------- Push back: hide a to-do until a later day ----------
+const localDate = (d = new Date()) => d.toLocaleDateString('en-CA'); // YYYY-MM-DD, local
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDate(d); };
+const nextMonday = () => inDays(((8 - new Date().getDay()) % 7) || 7);
+const isPushed = (i) => !!i.snoozedUntil && i.snoozedUntil > localDate();
+
+function pushBack(item, date) {
+  const patch = { snoozedUntil: date };
+  // A deadline before that day moves to it (same time), so its reminder fires when the task is back.
+  if (item.due && item.due.slice(0, 10) < date) patch.due = date + item.due.slice(10);
+  editing = null;
+  undoable(item, patch, `Pushed back. It comes back ${dueLabel(date)}.`);
+}
+
 // The small gray "tomorrow 3pm · quick" line. Tapping it (or the task) opens the edit panel.
 function meta(item) {
-  const text = [dueLabel(item.due), item.size].filter(Boolean).join(' · ');
+  const back = isPushed(item) ? 'back ' + dueLabel(item.snoozedUntil) : '';
+  const text = [back, dueLabel(item.due), item.size].filter(Boolean).join(' · ');
   const m = el('span', 'meta' + (text ? '' : ' faint'), text || 'add date');
   return m;
 }
@@ -272,6 +287,26 @@ function editor(item) {
     }
     sizes.append(el('span', 'hint', 'quick ≈ 15 min · medium ≈ 2 hrs · big = longer'));
     ed.append(sizes);
+  }
+
+  if (item.kind === 'todo' && !item.doneAt) {
+    const later = el('div', 'row');
+    if (isPushed(item)) {
+      later.append(el('span', 'hint', `Pushed back until ${dueLabel(item.snoozedUntil)}.`),
+        button('Bring back now', () => { editing = null; undoable(item, { snoozedUntil: null }, 'Back on the list.'); }));
+    } else {
+      const pick = el('label', 'pick empty', 'Pick day');
+      const input = el('input'); input.type = 'date'; input.min = inDays(1);
+      input.onclick = (e) => e.stopPropagation();
+      input.onchange = () => { if (input.value) pushBack(item, input.value); };
+      pick.append(input);
+      later.append(el('span', 'hint', 'Push back:'),
+        button('Tomorrow', () => pushBack(item, inDays(1))),
+        button('3 days', () => pushBack(item, inDays(3))),
+        button('Next week', () => pushBack(item, nextMonday())),
+        pick);
+    }
+    ed.append(later);
   }
 
   const acts = el('div', 'row');
@@ -432,13 +467,14 @@ function makeDeletable(e, id) {
 
 // ---------- Views ----------
 function staleCards(main) {
-  for (const item of items.filter((i) => i.askOpen && !i.doneAt && i.kind === 'todo')) {
+  for (const item of items.filter((i) => i.askOpen && !i.doneAt && i.kind === 'todo' && !isPushed(i))) {
     const card = el('div', 'card');
     card.append(el('p', 'ask', 'Still want this?'), el('p', 'card-text', item.text));
     const row = el('div', 'row');
     row.append(
       button('Do it', () => { change(item, {}); toast('Okay. It stays.'); }),
       button('Break it down', () => breakDown(item)),
+      button('Next week', () => pushBack(item, nextMonday())),
       button('Drop', () => { remove(item.id, 'Dropped. No guilt.'); render(); }),
     );
     card.append(row);
@@ -483,19 +519,22 @@ function footer(main) {
 
 function renderTodo(main) {
   const list = items.filter((i) =>
-    i.kind === 'todo' && (!i.doneAt || dayKey(i.doneAt) === today()));
+    i.kind === 'todo' && !isPushed(i) && (!i.doneAt || dayKey(i.doneAt) === today()));
+  const pushed = items.filter((i) => i.kind === 'todo' && !i.doneAt && isPushed(i))
+    .sort((a, b) => a.snoozedUntil.localeCompare(b.snoozedUntil));
 
   staleCards(main);
   if (list.some((i) => !i.doneAt)) prioritizeBar(main);
 
   if (!list.length) {
-    main.append(empty('Nothing here. Type something up top.'));
+    main.append(empty(pushed.length ? 'Nothing for today.' : 'Nothing here. Type something up top.'));
+    pushedFold(main, pushed);
     return footer(main);
   }
 
   const open = list.filter((i) => !i.doneAt);
   const done = list.filter((i) => i.doneAt);
-  const topItems = pick ? pick.top.map((t) => ({ ...t, item: find(t.id) })).filter((t) => t.item) : [];
+  const topItems = pick ? pick.top.map((t) => ({ ...t, item: find(t.id) })).filter((t) => t.item && !isPushed(t.item)) : [];
 
   if (topItems.length) {
     main.append(heading('Right now'));
@@ -524,8 +563,23 @@ function renderTodo(main) {
     [...open, ...done].forEach((i) => ul.append(todoRow(i)));
     main.append(ul);
   }
+  pushedFold(main, pushed);
   main.append(el('p', 'hint', 'Circle = done · tap a task to edit · swipe left = delete (you can undo)'));
   footer(main);
+}
+
+// Pushed-back to-dos wait here, folded, until their day.
+let pushedOpen = false;
+function pushedFold(main, pushed) {
+  if (!pushed.length) return;
+  const det = el('details', 'pushed');
+  det.open = pushedOpen || pushed.some((i) => i.id === editing);
+  det.ontoggle = () => { pushedOpen = det.open; };
+  det.append(el('summary', '', `Pushed back (${pushed.length})`));
+  const ul = el('ul');
+  pushed.forEach((i) => ul.append(todoRow(i)));
+  det.append(ul);
+  main.append(det);
 }
 
 function renderIdeas(main) {
@@ -566,7 +620,7 @@ function renderWeek(main) {
 
 function renderWrap(main) {
   const wins = items.filter((i) => i.doneAt && dayKey(i.doneAt) === today());
-  const left = items.filter((i) => i.kind === 'todo' && !i.doneAt);
+  const left = items.filter((i) => i.kind === 'todo' && !i.doneAt && !isPushed(i));
 
   main.append(heading('Done today'));
   if (wins.length) {
@@ -588,7 +642,8 @@ function renderWrap(main) {
       api('PATCH', '/items/' + encodeURIComponent(item.id), {}).catch(() => {});
     }, kept.has(item.id) ? 'picked' : '');
     const drop = button('Drop', () => { remove(item.id, 'Dropped.'); render(); });
-    ul.append(li(item, [keep, drop], { plain: true }));
+    const tomorrow = button('Tomorrow', () => { pushBack(item, inDays(1)); render(); });
+    ul.append(li(item, [keep, tomorrow, drop], { plain: true }));
   }
   main.append(ul);
   main.append(button("I'm done for today", () => {
@@ -643,7 +698,7 @@ function render() {
 // How many open to-dos and ideas there are, shown as a small number on the To-do and Ideas tabs.
 function counts() {
   const n = {
-    todo: items.filter((i) => i.kind === 'todo' && !i.doneAt).length,
+    todo: items.filter((i) => i.kind === 'todo' && !i.doneAt && !isPushed(i)).length,
     ideas: items.filter((i) => i.kind === 'idea').length,
   };
   for (const [v, c] of Object.entries(n)) {

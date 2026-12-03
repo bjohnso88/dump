@@ -16,6 +16,9 @@ A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone
 - **Break it down:** tap a task → **Break into steps** (or **Break it down** on a "Still want this?" card).
   Claude writes 3 to 5 small steps as a checklist under the task. Tick them off; when the last one is
   done, Dump offers to mark the whole task done.
+- **Push back:** tap a task → Tomorrow / 3 days / Next week / Pick day. It waits in a folded
+  "Pushed back" section and comes back on that day (also: **Tomorrow** in Wrap up, **Next week** on
+  "Still want this?").
 - **Wrap up** shows today's wins, then lets you keep or drop what's left.
 - **This week** shows what you finished in the last 7 days.
 

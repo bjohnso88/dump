@@ -34,6 +34,7 @@ const setSetting = (env, k, v) =>
 const toItem = (r) => r && ({
   id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, doneAt: r.done_at,
   due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open, steps: parseSteps(r.steps),
+  snoozedUntil: r.snoozed_until || null,
 });
 function parseSteps(v) {
   try { const a = JSON.parse(v || 'null'); return Array.isArray(a) && a.length ? a : null; } catch { return null; }
@@ -45,8 +46,10 @@ function cleanSteps(a) {
   return out.length ? JSON.stringify(out) : null;
 }
 const getRow = (env, id) => env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(id).first();
-const openTodos = async (env) =>
-  (await env.DB.prepare("SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL ORDER BY created_at LIMIT 100").all()).results;
+// Open to-dos that are on the list today (pushed-back ones wait until their day).
+const openTodos = async (env, today) =>
+  (await env.DB.prepare(`SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL
+     AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY created_at LIMIT 100`).bind(today).all()).results;
 
 // Fallback when Claude is unavailable: due soonest, then oldest.
 function plainPick(list) {
@@ -59,8 +62,8 @@ function plainPick(list) {
 }
 
 async function makePick(env, energy, tz) {
-  const list = await openTodos(env);
   const L = localParts(Date.now(), tz);
+  const list = await openTodos(env, L.date);
   const pick = (await prioritize(env, list, energy, L, tz)) || plainPick(list);
   const out = { ...pick, energy, at: Date.now() };
   await setSetting(env, 'last_pick', JSON.stringify(out));
@@ -150,6 +153,10 @@ async function route(req, env, url, ctx) {
       if ('doneAt' in body) { sets.push('done_at = ?'); vals.push(body.doneAt ? Number(body.doneAt) : null); }
       if ('size' in body) { sets.push('size = ?'); vals.push(SIZES.includes(body.size) ? body.size : null); }
       if ('steps' in body) { sets.push('steps = ?'); vals.push(cleanSteps(body.steps)); }
+      if ('snoozedUntil' in body) {
+        sets.push('snoozed_until = ?');
+        vals.push(/^\d{4}-\d{2}-\d{2}$/.test(body.snoozedUntil || '') ? body.snoozedUntil : null);
+      }
       if ('due' in body) {
         const due = DUE_RE.test(body.due || '') ? body.due : null;
         sets.push('due = ?', 'due_at = ?', 'reminded_at = NULL');
@@ -221,7 +228,7 @@ async function nextMessage(env, s, tz, L, now) {
   if (s.stale_date !== L.date) {
     const old = await env.DB.prepare(
       `SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL AND asked_at IS NULL AND touched_at <= ?
-       ORDER BY touched_at LIMIT 1`).bind(now - 5 * DAY).first();
+       AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY touched_at LIMIT 1`).bind(now - 5 * DAY, L.date).first();
     if (old) {
       await env.DB.prepare('UPDATE items SET asked_at = ?, ask_open = 1 WHERE id = ?').bind(now, old.id).run();
       await setSetting(env, 'stale_date', L.date);
