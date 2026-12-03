@@ -96,6 +96,13 @@ morning top 3 and the "Still want this?" nudge (`openTodos` and the stale query 
 
 > ⚠️ "Pushed until X" is compared as a local date string against today's local date, on the server too (`L.date`). Never compare it with UTC dates or timestamps, or tasks come back a day early or late.
 
+Items have three kinds (`kindOf` in `worker/index.js`): `todo` (the daily list), `idea` (Ideas tab,
+maybes) and `goal` (Long term tab: real goals, not now). Ideas and goals never get reminders and are
+left out of Prioritize, the morning top 3, nudges and backfill, because those all query `kind = 'todo'`.
+Goals can carry a steps checklist and be marked done. Add-box prefixes: `idea:`, `long term:` / `goal:` / `lt:`.
+
+> ⚠️ Every server query that feeds reminders or Prioritize filters `kind = 'todo'`. If a new kind should get reminders, those queries must change too; it doesn't happen by itself.
+
 > ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
 
 ## Time zones

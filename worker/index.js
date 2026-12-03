@@ -31,6 +31,8 @@ const setSetting = (env, k, v) =>
   env.DB.prepare('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(k, v).run();
 
 // ---------- items ----------
+// 'todo' (daily list), 'idea' (maybe someday), 'goal' (Long term tab: yes, just not soon)
+const kindOf = (k) => (k === 'idea' || k === 'goal' ? k : 'todo');
 const toItem = (r) => r && ({
   id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, doneAt: r.done_at,
   due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open, steps: parseSteps(r.steps),
@@ -96,7 +98,7 @@ async function route(req, env, url, ctx) {
     const text = String(body.text || '').trim().slice(0, 500);
     if (!text) return json({ error: 'empty' }, 400);
     const id = String(body.id || crypto.randomUUID());
-    const kind = body.kind === 'idea' ? 'idea' : 'todo';
+    const kind = kindOf(body.kind);
     await env.DB.prepare('INSERT OR IGNORE INTO items (id, text, kind, created_at, touched_at) VALUES (?, ?, ?, ?, ?)')
       .bind(id, text, kind, body.createdAt || now, now).run();
     return json(toItem(await getRow(env, id)));
@@ -105,7 +107,7 @@ async function route(req, env, url, ctx) {
   if (m === 'POST' && p === '/import') {
     const stmts = (body.items || []).slice(0, 2000).filter((i) => i && i.text).map((i) =>
       env.DB.prepare('INSERT OR IGNORE INTO items (id, text, kind, created_at, done_at, touched_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(String(i.id), String(i.text).slice(0, 500), i.kind === 'idea' ? 'idea' : 'todo',
+        .bind(String(i.id), String(i.text).slice(0, 500), kindOf(i.kind),
           Math.floor(Number(i.id)) || now, i.doneAt || null, now));
     if (stmts.length) await env.DB.batch(stmts);
     return json({ ok: true, count: stmts.length });
@@ -149,7 +151,7 @@ async function route(req, env, url, ctx) {
       const sets = ['touched_at = ?', 'ask_open = 0'];
       const vals = [now];
       if ('text' in body && String(body.text).trim()) { sets.push('text = ?'); vals.push(String(body.text).trim().slice(0, 500)); }
-      if ('kind' in body) { sets.push('kind = ?'); vals.push(body.kind === 'idea' ? 'idea' : 'todo'); }
+      if ('kind' in body) { sets.push('kind = ?'); vals.push(kindOf(body.kind)); }
       if ('doneAt' in body) { sets.push('done_at = ?'); vals.push(body.doneAt ? Number(body.doneAt) : null); }
       if ('size' in body) { sets.push('size = ?'); vals.push(SIZES.includes(body.size) ? body.size : null); }
       if ('steps' in body) { sets.push('steps = ?'); vals.push(cleanSteps(body.steps)); }
