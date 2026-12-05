@@ -127,6 +127,7 @@ change this definition, fix the pathspec in
 |---|---|
 | `migrations/`, API routes, auth, Claude calls, time handling | [[overview]] |
 | Cron rules, quiet hours, daily cap, push, service worker | [[reminders]] |
+| `worker/mcp.js`, `worker/oauth.js`, the connector tools or login | [[claude-connector]] |
 
 **Rhythm**: run `/docs-sync` right after a deploy or a release -- the moments when
 changes pile up. Do not wait to be asked.

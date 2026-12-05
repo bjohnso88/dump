@@ -49,3 +49,9 @@ Append-only. Newest entries at the bottom.
 ## [2026-11-27] change | counts on the To-do and Ideas tabs
 
 - `counts()` in `public/app.js` (run from `render()`) puts the number of open to-dos and of ideas next to those tab names; nothing shows when the count is 0.
+
+## [2026-12-05] change | Dump as a Claude connector
+
+- New remote MCP server on `/mcp` with an OAuth login that asks for the Dump key ([[claude-connector]]). Tools: get_list, add_items, update_item, complete_item, delete_item, set_today_plan; prompt plan_my_day.
+- New `POST /api/pick/set` so Claude's picks show in the app's Today view. New tables in `migrations/0004_oauth.sql`.
+- Tested locally with `wrangler dev`: registration, wrong key, PKCE failure, code reuse, refresh rotation, every tool.

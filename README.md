@@ -24,6 +24,19 @@ A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone
 - **Wrap up** shows today's wins, then lets you keep or drop what's left.
 - **This week** shows what you finished in the last 7 days.
 
+## Use Dump from Claude (connector)
+
+Ask Claude things like "what should I do today?", "plan my afternoon around my calendar", or
+"add: renew license, call mom sunday". Claude reads and changes your Dump list directly.
+
+1. In Claude: **Settings → Connectors → Add custom connector**.
+2. Name: `Dump`. URL: `https://dump.bixjohnson.com/mcp`. Leave the advanced OAuth fields empty. Click **Add**.
+3. Click **Connect**. A Dump page opens: type your Dump key (`AUTH_TOKEN`), click **Allow**.
+4. In a chat, turn on Dump in the tools menu, then ask away. Try the **Plan my day** prompt.
+
+If a calendar connector is also on, Claude fits tasks around your events. Giving a to-do a time
+means Dump pings you then. Changing `AUTH_TOKEN` signs Claude out; connect again with the new key.
+
 ## How it's built
 - `public/` – the app (plain HTML/CSS/JS, installs to the home screen, opens offline)
 - `worker/index.js` – Cloudflare Worker: JSON API, cron, serves `public/`
@@ -32,6 +45,7 @@ A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone
 - `worker/push.js` – web push with no libraries (VAPID + aes128gcm)
 - `migrations/` – D1 database schema
 - `worker/static.js` – serves the files in `public/`, which are bundled into the Worker
+- `worker/mcp.js`, `worker/oauth.js` – the Claude connector and its login
 - Auth: one secret key. You paste it once per device; it stays in that browser.
 
 ## Where things stand

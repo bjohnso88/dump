@@ -4,6 +4,8 @@ import { sendToAll } from './push.js';
 import { serveStatic } from './static.js';
 import { readDeadline } from './dates.js';
 import { safeTz, localParts, localToUtc, dueToUtc, DUE_RE } from './time.js';
+import { handleOAuth, checkAccess, unauthorized, sameSecret } from './oauth.js';
+import { handleMcp } from './mcp.js';
 
 const DAY = 86400000;
 const QUIET_START = 22 * 60, QUIET_END = 8 * 60; // 10pm to 8am, local
@@ -13,14 +15,8 @@ const SIZES = ['quick', 'medium', 'big'];
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
-function authed(req, env) {
-  const got = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const want = env.AUTH_TOKEN || '';
-  if (!want || got.length !== want.length) return false;
-  let diff = 0;
-  for (let i = 0; i < want.length; i++) diff |= got.charCodeAt(i) ^ want.charCodeAt(i);
-  return diff === 0;
-}
+// Constant-time compare (sameSecret), never ===.
+const authed = (req, env) => sameSecret((req.headers.get('authorization') || '').replace(/^Bearer /, ''), env.AUTH_TOKEN || '');
 
 // ---------- settings ----------
 async function getSettings(env) {
@@ -174,6 +170,20 @@ async function route(req, env, url, ctx) {
     return json(await makePick(env, energy, tz));
   }
 
+  // Top picks chosen elsewhere (the Claude connector's set_today_plan). Ids must be open to-dos.
+  if (m === 'POST' && p === '/pick/set') {
+    const top = [];
+    for (const t of (body.top || []).slice(0, 3)) {
+      const row = await getRow(env, String(t?.id || ''));
+      if (row && row.kind === 'todo' && !row.done_at) top.push({ id: row.id, why: String(t.why || '').slice(0, 80) });
+    }
+    if (!top.length) return json({ error: 'no open to-dos' }, 400);
+    const energy = ['low', 'med', 'high'].includes(body.energy) ? body.energy : 'med';
+    const out = { top, firstStep: String(body.firstStep || '').slice(0, 100), energy, at: now };
+    await setSetting(env, 'last_pick', JSON.stringify(out));
+    return json(out);
+  }
+
   if (m === 'POST' && p === '/pick/clear') {
     await env.DB.prepare("DELETE FROM settings WHERE k = 'last_pick'").run();
     return json({ ok: true });
@@ -307,6 +317,30 @@ export async function backfill(env, now = Date.now()) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    try {
+      // The Claude connector: OAuth login pages and the MCP endpoint (worker/oauth.js, worker/mcp.js).
+      const oauth = await handleOAuth(req, env, url);
+      if (oauth) return oauth;
+      if (url.pathname === '/mcp') {
+        if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
+          'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id' } });
+        if (!(await checkAccess(req, env))) return unauthorized(url);
+        const tz = safeTz((await getSettings(env)).tz) || 'UTC';
+        // Tools call the same routes the app uses, already authorized.
+        const api = async (method, path, body) => {
+          const r = await route(new Request(`${url.origin}/api${path}`, {
+            method, headers: { 'content-type': 'application/json' },
+            body: body && method !== 'GET' && method !== 'DELETE' ? JSON.stringify(body) : undefined,
+          }), env, new URL(`${url.origin}/api${path}`), ctx);
+          return { status: r.status, data: await r.json().catch(() => null) };
+        };
+        return await handleMcp(req, { api, tz });
+      }
+    } catch (e) {
+      console.log('connector error', e.stack);
+      return json({ error: 'server' }, 500);
+    }
     if (!url.pathname.startsWith('/api/')) return serveStatic(url);
     if (!authed(req, env)) return json({ error: 'bad key' }, 401);
     try {
