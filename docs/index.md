@@ -10,6 +10,7 @@ repository. The rules are in [`CLAUDE.md`](CLAUDE.md).
 1. [[overview]] -- how the Worker, D1, the app and Claude fit together
 2. [[reminders]] -- the cron, quiet hours, the daily cap, web push
 3. [[deploy-and-keys]] -- deploying and the keys
+4. [[claude-connector]] -- Dump as a Claude connector
 
 User-facing deploy and device steps are in the repository `README.md`.
 
@@ -26,6 +27,7 @@ User-facing deploy and device steps are in the repository `README.md`.
 ## subsystems
 
 - [[reminders]] -- cron rules, one message per run, web push without libraries
+- [[claude-connector]] -- the MCP connector for claude.ai and its OAuth login
 
 ## decisions
 
