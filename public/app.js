@@ -516,16 +516,10 @@ function prioritizeBar(main) {
 
 // Sends one notification to every device now and says what happened.
 async function testPush() {
-  toast('Sending a test…');
   try {
-    const r = await api('POST', '/push/test');
+    const r = await api('POST', '/push/test', { delay: true });
     if (!r.devices) return toast('No device is signed up. Tap Turn on reminders again.');
-    const bad = r.results.filter((x) => x.status < 200 || x.status >= 300);
-    if (!bad.length) {
-      toast(`Sent to ${r.devices} device${r.devices > 1 ? 's' : ''}. Nothing showing up? Check iPhone Settings → Notifications → Dump.`);
-    } else {
-      toast(`Push failed (${bad.map((x) => x.status + ' ' + (x.reason || '')).join(', ').trim()}). Tell Claude this.`);
-    }
+    toast('Test coming in 10 seconds. Lock your phone or go to the home screen now.');
   } catch {
     toast("Couldn't send the test.");
   }
