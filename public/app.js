@@ -514,6 +514,23 @@ function prioritizeBar(main) {
   main.append(bar);
 }
 
+// Sends one notification to every device now and says what happened.
+async function testPush() {
+  toast('Sending a test…');
+  try {
+    const r = await api('POST', '/push/test');
+    if (!r.devices) return toast('No device is signed up. Tap Turn on reminders again.');
+    const bad = r.results.filter((x) => x.status < 200 || x.status >= 300);
+    if (!bad.length) {
+      toast(`Sent to ${r.devices} device${r.devices > 1 ? 's' : ''}. Nothing showing up? Check iPhone Settings → Notifications → Dump.`);
+    } else {
+      toast(`Push failed (${bad.map((x) => x.status + ' ' + (x.reason || '')).join(', ').trim()}). Tell Claude this.`);
+    }
+  } catch {
+    toast("Couldn't send the test.");
+  }
+}
+
 function footer(main) {
   const f = el('div', 'foot');
   f.append(el('span', '', 'Morning nudge '));
@@ -525,6 +542,7 @@ function footer(main) {
   };
   f.append(t);
   if (!pushOn) f.append(button('Turn on reminders', enablePush));
+  else f.append(button('Send test', testPush));
   main.append(f);
 }
 

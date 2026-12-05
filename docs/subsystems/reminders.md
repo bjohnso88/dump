@@ -39,6 +39,12 @@ The subject is the `VAPID_SUBJECT` var.
 
 > ⚠️ The encryption was checked against the `http_ece` decoder before shipping. If you touch `encrypt`, check it the same way: a wrong byte fails silently on the push service side.
 
+Every send is logged as `push result <tag> [{service, status, reason}]` (see `npx wrangler tail` or the dashboard's Logs).
+**Send test** in the app (shown once reminders are on) calls `POST /api/push/test`, which pushes at once,
+ignoring quiet hours and the daily cap, and reports each push service's answer in a toast.
+
+> ⚠️ A 201 from Apple only means Apple accepted the push. If the test says "Sent" but nothing appears, the cause is on the iPhone (notification settings for the home-screen app, Focus, Scheduled Summary), not in Dump.
+
 > ⚠️ Push services answer 404/410 for dead subscriptions; `sendToAll` deletes those rows. Other errors are only logged (`npx wrangler tail`).
 
 > ⚠️ iPhone push only works from the home-screen install, and iOS shows no notification action buttons. That is why Do it / Break it down / Drop live in the app, not in the notification.

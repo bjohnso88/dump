@@ -195,6 +195,14 @@ async function route(req, env, url, ctx) {
     return json({ ok: true });
   }
 
+  // Send a notification right now (no quiet hours, not counted toward the daily 4) and report
+  // what each push service answered, so "I'm not getting notifications" can be told apart from
+  // "Apple refused them".
+  if (m === 'POST' && p === '/push/test') {
+    const results = await sendToAll(env, { title: 'Dump test', body: 'If you see this, reminders work.', tag: 'test' });
+    return json({ devices: results.length, results });
+  }
+
   return json({ error: 'not found' }, 404);
 }
 
