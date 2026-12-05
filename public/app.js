@@ -514,6 +514,17 @@ function prioritizeBar(main) {
   main.append(bar);
 }
 
+// Sends one notification to every device now and says what happened.
+async function testPush() {
+  try {
+    const r = await api('POST', '/push/test', { delay: true });
+    if (!r.devices) return toast('No device is signed up. Tap Turn on reminders again.');
+    toast('Test coming in 10 seconds. Lock your phone or go to the home screen now.');
+  } catch {
+    toast("Couldn't send the test.");
+  }
+}
+
 function footer(main) {
   const f = el('div', 'foot');
   f.append(el('span', '', 'Morning nudge '));
@@ -525,6 +536,7 @@ function footer(main) {
   };
   f.append(t);
   if (!pushOn) f.append(button('Turn on reminders', enablePush));
+  else f.append(button('Send test', testPush));
   main.append(f);
 }
 

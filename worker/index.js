@@ -195,6 +195,22 @@ async function route(req, env, url, ctx) {
     return json({ ok: true });
   }
 
+  // Send a notification right now (no quiet hours, not counted toward the daily 4) and report
+  // what each push service answered, so "I'm not getting notifications" can be told apart from
+  // "Apple refused them".
+  if (m === 'POST' && p === '/push/test') {
+    const msg = { title: 'Dump test', body: 'If you see this, reminders work.', tag: 'test-' + now };
+    if (body.delay) {
+      // Sent 10 seconds later so you can leave the app or lock the phone first: iPhones often
+      // show no banner for the app that's open. The result goes to the logs ("push result").
+      const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM subs').first();
+      ctx.waitUntil(new Promise((r) => setTimeout(r, 10000)).then(() => sendToAll(env, msg)));
+      return json({ devices: n, delayed: true });
+    }
+    const results = await sendToAll(env, msg);
+    return json({ devices: results.length, results });
+  }
+
   return json({ error: 'not found' }, 404);
 }
 

@@ -63,7 +63,7 @@ export async function encrypt(sub, text) {
   return concat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
 }
 
-// Returns the HTTP status from the push service.
+// Returns { status, reason } from the push service (reason = its error text, if any).
 export async function sendPush(env, sub, msg) {
   const res = await fetch(sub.endpoint, {
     method: 'POST',
@@ -76,24 +76,31 @@ export async function sendPush(env, sub, msg) {
     },
     body: await encrypt(sub, JSON.stringify(msg)),
   });
-  return res.status;
+  const reason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
+  return { status: res.status, reason };
 }
 
 // Send to every saved device. Drops subscriptions the push service says are gone.
+// Returns one { service, status, reason } per device and logs each, so missing notifications can be traced.
 export async function sendToAll(env, msg) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return 0;
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+    console.log('push skipped: no VAPID keys');
+    return [];
+  }
   const { results } = await env.DB.prepare('SELECT endpoint, json FROM subs').all();
-  let ok = 0;
+  const out = [];
   for (const row of results) {
+    const service = new URL(row.endpoint).host;
     try {
-      const status = await sendPush(env, JSON.parse(row.json), msg);
+      const { status, reason } = await sendPush(env, JSON.parse(row.json), msg);
       if (status === 404 || status === 410) {
         await env.DB.prepare('DELETE FROM subs WHERE endpoint = ?').bind(row.endpoint).run();
-      } else if (status < 300) ok++;
-      else console.log('push status', status);
+      }
+      out.push({ service, status, reason });
     } catch (e) {
-      console.log('push error', e.message);
+      out.push({ service, status: 0, reason: e.message });
     }
   }
-  return ok;
+  console.log('push result', msg.tag || '', JSON.stringify(out));
+  return out;
 }
