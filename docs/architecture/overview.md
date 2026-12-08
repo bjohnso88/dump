@@ -56,6 +56,8 @@ anything finished in the last 8 days.
 
 > ⚠️ iPhone Safari draws an empty `<input type=date|time>` as a blank box. The edit panel's date and time inputs sit at `opacity: 0` on top of a `.pick` label that shows the value or "Pick date"/"Pick time" (`public/app.js` `editor`, `.editor .pick` in `public/style.css`). Don't make the inputs visible again or shrink them below the label: the tap has to land on the input to open the native picker.
 
+> ⚠️ Don't call `render()` or `change()` from the edit panel's date/time `change`/`input` handlers. iPhone fires `change` each time the time wheel stops, and a redraw rebuilds the panel and closes the picker mid-scroll. The handlers update the `.pick` labels in place and save with `quietChange` after 700 ms of quiet; the list redraws when the panel closes.
+
 > ⚠️ `load()` must skip ids in `pendingDel`, or a re-fetch during the Undo window brings a deleted item back. `pagehide` sends pending deletes with `fetch(..., { keepalive: true })`.
 
 > ⚠️ `POST /api/items` is `INSERT OR IGNORE` by id, so retrying a queued add is safe. Keep it idempotent; the queue relies on it.
