@@ -55,3 +55,7 @@ Append-only. Newest entries at the bottom.
 - New remote MCP server on `/mcp` with an OAuth login that asks for the Dump key ([[claude-connector]]). Tools: get_list, add_items, update_item, complete_item, delete_item, set_today_plan; prompt plan_my_day.
 - New `POST /api/pick/set` so Claude's picks show in the app's Today view. New tables in `migrations/0004_oauth.sql`.
 - Tested locally with `wrangler dev`: registration, wrong key, PKCE failure, code reuse, refresh rotation, every tool.
+
+## [2026-12-08] fix | Time picker closing mid-scroll on iPhone
+
+- The edit panel's date/time inputs redrew the whole list on every `change`, which iPhone fires each time the time wheel stops, so the picker closed before you finished. Now the labels update in place and the due date saves once after 700 ms of quiet ([[overview]]).

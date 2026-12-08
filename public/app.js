@@ -265,18 +265,38 @@ function editor(item) {
     // on top of a label that always says what's set ("Fri, Nov 28" / "3:30pm") or what to tap.
     const picker = (type, value, show, empty) => {
       const wrap = el('label', 'pick' + (value ? '' : ' empty'), value ? show(value) : empty);
+      const label = wrap.firstChild;
       const input = el('input'); input.type = type; input.value = value || '';
       input.onclick = (e) => e.stopPropagation();
       wrap.append(input);
+      wrap.refresh = () => {
+        label.nodeValue = input.value ? show(input.value) : empty;
+        wrap.classList.toggle('empty', !input.value);
+      };
       return [wrap, input];
     };
     const showDate = (v) => new Date(v + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
     const showTime = (v) => { const [h, m] = v.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? 'am' : 'pm'); };
     const [dateBox, date] = picker('date', d, showDate, 'Pick date');
     const [timeBox, time] = picker('time', t, showTime, 'Pick time');
-    const save = () => change(item, { due: date.value ? (time.value ? date.value + 'T' + time.value : date.value) : null });
-    date.onchange = save;
-    time.onchange = () => { if (!date.value) date.value = new Date().toLocaleDateString('en-CA'); save(); };
+    // iPhone fires change every time the time wheel stops spinning, so a full redraw here would
+    // tear the picker down mid-scroll. Update the labels in place and save once the wheel settles;
+    // the list redraws when the panel closes.
+    let saveTimer = null;
+    const save = () => {
+      dateBox.refresh(); timeBox.refresh();
+      const due = date.value ? (time.value ? date.value + 'T' + time.value : date.value) : null;
+      const row = dateBox.closest('li');
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        const cur = find(item.id) || item;
+        quietChange(cur, { due });
+        const old = row?.querySelector('.body > .meta');
+        if (old) old.replaceWith(meta(cur));
+      }, 700);
+    };
+    date.onchange = date.oninput = save;
+    time.onchange = time.oninput = () => { if (time.value && !date.value) date.value = new Date().toLocaleDateString('en-CA'); save(); };
     when.append(dateBox, timeBox, button('No date', () => change(item, { due: null })));
     ed.append(when);
 
