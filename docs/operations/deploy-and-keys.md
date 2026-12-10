@@ -2,13 +2,15 @@
 title: Deploy and keys
 type: operation
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-10
 sources:
   - code: README.md
+  - code: package.json
+  - code: .infisical.yaml
   - code: wrangler.jsonc
   - code: scripts/vapid.mjs
   - code: worker/index.js
-verified_at: f1415f4
+verified_at: 78bbc30
 ---
 
 The user-facing steps (dashboard clicks, devices, rotating keys) are in the repository
@@ -46,6 +48,29 @@ missing now are the deleted items.
 
 > ⚠️ Sampling every 15 minutes misses an item that was added and deleted between two samples.
 
+## Running it locally
+
+`npm install` then `npm run dev` (wrangler on a local D1, `--test-scheduled` so the cron can be
+poked by hand). `dev` regenerates the gitignored `.dev.vars` from Infisical first, the same line
+allfood and bix-memory use. This folder is linked to its own Infisical project by
+`.infisical.yaml`, which holds only a project id and is committed.
+
+> ⚠️ `npm install` refuses the `esbuild`, `workerd` and `fsevents` postinstalls until they are
+> approved, and those postinstalls are what download the native binaries. Without them wrangler
+> cannot start. `npm install-scripts approve esbuild workerd fsevents` records the approval in
+> `allowScripts` in `package.json`, so a fresh clone installs in one go.
+
+> ⚠️ Cloudflare never returns a secret's value, so the four Worker secrets cannot be copied from
+> production into Infisical. They have to be typed in once per machine. With Infisical empty,
+> `.dev.vars` is written empty and the app still boots and serves, but anything touching Claude or
+> push fails locally, and every API call 401s.
+
+> ⚠️ `AUTH_TOKEN` in Infisical must match the key the user's devices already sync with, or local
+> dev authenticates but shows none of their data.
+
+> ⚠️ Don't run `npm run vapid` to fill the local VAPID keys. It mints a new pair, and setting that
+> pair live breaks every existing push subscription (see the Keys trap below).
+
 ## Keys
 
 | Name | Kind | Set by |
@@ -54,6 +79,9 @@ missing now are the deleted items.
 | `ANTHROPIC_API_KEY` | Worker secret | the user, in the dashboard |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Worker secrets | made by `scripts/vapid.mjs`, set with `wrangler secret bulk` from a temp file that was shredded |
 | `VAPID_SUBJECT` | plain var in `wrangler.jsonc` | repo |
+
+For local dev the same four secrets come from the Infisical project `dump`
+(`673c621d-4379-4065-a44c-b98c13fa7155`), read into `.dev.vars` by `npm run dev`.
 
 > ⚠️ Never print, log, commit or paste a key value. Generate VAPID keys straight into `wrangler secret bulk` from a file in the scratchpad, then delete the file. Ask the user to type `AUTH_TOKEN` and `ANTHROPIC_API_KEY` into the dashboard themselves.
 
