@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --test-scheduled",
+    "dev": "infisical export --format=dotenv > .dev.vars.tmp && mv .dev.vars.tmp .dev.vars && wrangler dev --test-scheduled",
     "deploy": "wrangler deploy",
     "vapid": "node scripts/vapid.mjs"
   },
@@ -12,5 +12,10 @@
   },
   "devDependencies": {
     "wrangler": "^4.168.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261123.1": true,
+    "fsevents@2.3.3": true
   }
 }
