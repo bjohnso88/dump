@@ -32,7 +32,7 @@ const kindOf = (k) => (k === 'idea' || k === 'goal' ? k : 'todo');
 const toItem = (r) => r && ({
   id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, doneAt: r.done_at,
   due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open, steps: parseSteps(r.steps),
-  snoozedUntil: r.snoozed_until || null,
+  snoozedUntil: r.snoozed_until || null, remindedAt: r.reminded_at,
 });
 function parseSteps(v) {
   try { const a = JSON.parse(v || 'null'); return Array.isArray(a) && a.length ? a : null; } catch { return null; }
@@ -144,8 +144,9 @@ async function route(req, env, url, ctx) {
     }
 
     if (m === 'PATCH' && !mm[2]) {
-      const sets = ['touched_at = ?', 'ask_open = 0'];
-      const vals = [now];
+      // Any edit counts as a touch. Reset's Undo sends touchedAt, askOpen and remindedAt to put them back.
+      const sets = ['touched_at = ?', 'ask_open = ?'];
+      const vals = [Number(body.touchedAt) || now, body.askOpen ? 1 : 0];
       if ('text' in body && String(body.text).trim()) { sets.push('text = ?'); vals.push(String(body.text).trim().slice(0, 500)); }
       if ('kind' in body) { sets.push('kind = ?'); vals.push(kindOf(body.kind)); }
       if ('doneAt' in body) { sets.push('done_at = ?'); vals.push(body.doneAt ? Number(body.doneAt) : null); }
@@ -157,8 +158,8 @@ async function route(req, env, url, ctx) {
       }
       if ('due' in body) {
         const due = DUE_RE.test(body.due || '') ? body.due : null;
-        sets.push('due = ?', 'due_at = ?', 'reminded_at = NULL');
-        vals.push(due, dueToUtc(due, tz));
+        sets.push('due = ?', 'due_at = ?', 'reminded_at = ?');
+        vals.push(due, dueToUtc(due, tz), Number(body.remindedAt) || null);
       }
       await env.DB.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
       return json(toItem(await getRow(env, id)));
