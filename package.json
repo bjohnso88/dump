@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "infisical export --format=dotenv > .dev.vars.tmp && mv .dev.vars.tmp .dev.vars && wrangler dev --test-scheduled",
-    "deploy": "wrangler deploy",
-    "vapid": "node scripts/vapid.mjs"
+    "dev": "npm run secrets:pull && wrangler dev --test-scheduled",
+    "deploy": "infisical export --env=prod --format=json | jq 'map({key, value}) | from_entries' | wrangler deploy --secrets-file /dev/stdin",
+    "vapid": "node scripts/vapid.mjs",
+    "secrets:pull": "infisical export --env=dev --format=dotenv > .dev.vars.tmp && mv .dev.vars.tmp .dev.vars"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0"
