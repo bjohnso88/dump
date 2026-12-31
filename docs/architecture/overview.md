@@ -25,6 +25,8 @@ cron every 5 minutes (`wrangler.jsonc`). Data lives in one D1 database (`migrati
 `items`, `settings` (key/value), `subs` (push subscriptions), `sent` (notification log).
 Reminders are on their own page: [[reminders]]. The same Worker is also a Claude connector (`/mcp`, with its own OAuth login): [[claude-connector]].
 
+> ⚠️ A separate dashboard reads and writes `items` straight in D1, without going through `/api`. It uses `id`, `text`, `kind`, `created_at`, `done_at`, `due`, `due_at`, `size`, `touched_at`, `ask_open` and `snoozed_until`. Renaming, removing or changing the meaning of any of these, or adding a required column, breaks the dashboard. `test/contract.test.js` checks them against a fresh database with every migration applied; if it fails, change the dashboard too, don't just fix the test.
+
 > ⚠️ The app files are bundled into the Worker instead of using Workers Static Assets on purpose. Static Assets needs a separate upload step that sends its own one-time JWT in the `Authorization` header. The cloud environment's proxy overwrites that header with the saved Cloudflare token, so the upload fails with 401. Bundling avoids the upload. A new file in `public/` must also be added to the `FILES` map in `worker/static.js`.
 
 > ⚠️ The `rules` globs in `wrangler.jsonc` are relative to `worker/` (the main module's folder), so they read `../public/*.js`. Without that rule wrangler bundles `public/app.js` as Worker code instead of serving it as text.
