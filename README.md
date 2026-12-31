@@ -21,6 +21,8 @@ A calm, zero-friction to-do app. Type, hit enter, done. Now synced between phone
 - **Push back:** tap a task → Tomorrow / 3 days / Next week / Pick day. It waits in a folded
   "Pushed back" section and comes back on that day (also: **Tomorrow** in Wrap up, **Next week** on
   "Still want this?").
+- **Reset:** when to-dos have sat untouched for 2 weeks, a small **Reset** link shows up on the To-do tab. It goes through
+  at most 5, oldest first, one at a time: **Do it this week**, **Next month** or **Drop it**, each with Undo.
 - **Wrap up** shows today's wins, then lets you keep or drop what's left.
 - **This week** shows what you finished in the last 7 days.
 
@@ -44,6 +46,7 @@ means Dump pings you then. Changing `AUTH_TOKEN` signs Claude out; connect again
   the app just carries on (no date, simple fallback for prioritize).
 - `worker/push.js` – web push with no libraries (VAPID + aes128gcm)
 - `migrations/` – D1 database schema
+- `test/` – `npm test`: the app, the Worker and a fresh local database, with Claude mocked
 - `worker/static.js` – serves the files in `public/`, which are bundled into the Worker
 - `worker/mcp.js`, `worker/oauth.js` – the Claude connector and its login
 - Auth: one secret key. You paste it once per device; it stays in that browser.
@@ -162,3 +165,8 @@ npm run dev
 Open http://localhost:8787 and use `testkey`. Trigger the cron by hand at
 http://localhost:8787/__scheduled. Add `ANTHROPIC_API_KEY=...` to `.dev.vars` to try the Claude parts. `.dev.vars` is gitignored;
 never commit it.
+
+Tests need no keys and never touch the live database:
+```bash
+npm test
+```
