@@ -2,27 +2,27 @@
 title: Reminders (cron + web push)
 type: subsystem
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-31
 sources:
   - code: worker/index.js
   - code: worker/push.js
   - code: public/sw.js
   - code: public/app.js
   - code: scripts/vapid.mjs
-verified_at: 52257b6
+verified_at: 1bc89a9
 ---
 
-The cron (`*/5 * * * *`) calls `tick`, then the one-time `backfill` described in [[overview]] (`worker/index.js`). Rules, in order:
+The cron (`*/5 * * * *`) calls `tick`, then the one-time `backfill` and `sizeNew`, both described in [[overview]] (`worker/index.js`). Those two never send anything. Rules, in order:
 
 1. Quiet 22:00 to 08:00 in the user's zone: send nothing.
 2. Already 4 rows in `sent` since local midnight: send nothing.
-3. Otherwise `nextMessage` (`worker/index.js:177`) picks **one** message, first match wins:
+3. Otherwise `nextMessage` (`worker/index.js:229`) picks **one** message, first match wins:
    a task whose due time passed in the last 12 hours, then the morning top 3 (within 3
    hours of the set time, once a day), then one "Still want this?" for the task
    untouched longest (5+ days, once per task ever, at most one a day).
 
 A "Still want this?" also sets `ask_open = 1`, which shows the Do it / Break it down / Drop card
-in the app. Any edit to the item clears it. See [[overview]] for the data model.
+in the app. Any edit to the item clears it (Undo in Reset puts it back). See [[overview]] for the data model.
 
 > ⚠️ One notification per cron run is deliberate. It keeps the daily cap simple and stops a due ping, the morning nudge and a stale nudge landing together.
 
@@ -53,7 +53,7 @@ Without `delay` it pushes at once and returns each push service's answer.
 > ⚠️ iPhone push only works from the home-screen install, and iOS shows no notification action buttons. That is why Do it / Break it down / Drop live in the app, not in the notification.
 
 `public/sw.js` shows the notification and focuses or opens the app on tap. The app
-re-posts its subscription on every load (`checkPush`, `public/app.js:597`) so a wiped
+re-posts its subscription on every load (`checkPush`, `public/app.js:863`) so a wiped
 `subs` table heals itself. "Turn on reminders" sends `hello: true`, which triggers a
 "Reminders are on." test push.
 

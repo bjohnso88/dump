@@ -2,7 +2,7 @@
 title: How Dump fits together
 type: architecture
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-31
 sources:
   - code: wrangler.jsonc
   - code: worker/static.js
@@ -16,7 +16,9 @@ sources:
   - code: public/app.js
   - code: public/index.html
   - code: public/style.css
-verified_at: 72f8779
+  - code: test/contract.test.js
+  - code: test/helpers.js
+verified_at: 1bc89a9
 ---
 
 One Cloudflare Worker named `dump` does everything: it serves the app from `public/`
@@ -34,21 +36,21 @@ Reminders are on their own page: [[reminders]]. The same Worker is also a Claude
 ## Auth
 
 Single user, single secret. The Worker secret `AUTH_TOKEN` must match the
-`Authorization: Bearer` header on every `/api/*` call (`worker/index.js:14`). The browser
+`Authorization: Bearer` header on every `/api/*` call (`worker/index.js:19`). The browser
 keeps it in `localStorage` under `dump-key`; a 401 clears it and shows the key screen
-(`public/app.js:37`).
+(`public/app.js:38`).
 
-> ⚠️ The token compare is constant-time on purpose (`worker/index.js:14`). Don't replace it with `===`.
+> ⚠️ The token compare is constant-time on purpose (`worker/index.js:19`). Don't replace it with `===`.
 
 ## The app talks to the server optimistically
 
 `public/app.js` changes its local copy first, renders, then calls the API (`change`,
-`public/app.js:61`). New items get a client-made UUID and go through a queue in
+`public/app.js:62`). New items get a client-made UUID and go through a queue in
 `localStorage` (`dump-queue`) so a task typed on bad signal is never lost
-(`flushQueue`, `public/app.js:115`). The list is re-fetched whenever the app becomes
+(`flushQueue`, `public/app.js:116`). The list is re-fetched whenever the app becomes
 visible, which is how phone and laptop stay in sync.
 
-Deletes are the exception: `remove()` (`public/app.js:71`) hides the item at once but holds the
+Deletes are the exception: `remove()` (`public/app.js:72`) hides the item at once but holds the
 server `DELETE` for 10 seconds so the toast's Undo can put it back. There is no hold-to-delete;
 only a clearly sideways swipe or the Delete/Drop buttons delete. Marking done/undone and moving between To-do and Ideas also get Undo (`undoable`). The search bar filters `items`
 in the browser (`renderSearch`), so it only finds what `/api/state` returned: open items plus
@@ -64,16 +66,16 @@ anything finished in the last 8 days.
 
 > ⚠️ `POST /api/items` is `INSERT OR IGNORE` by id, so retrying a queued add is safe. Keep it idempotent; the queue relies on it.
 
-> ⚠️ v1 kept everything in `localStorage['dump']` on one device. `load()` uploads it once via `/api/import` and renames the key to `dump-v1-backup` (`public/app.js:131`). Don't remove that until every device has opened v2.
+> ⚠️ v1 kept everything in `localStorage['dump']` on one device. `load()` uploads it once via `/api/import` and renames the key to `dump-v1-backup` (`public/app.js:139`). Don't remove that until every device has opened v2.
 
 ## Claude
 
 Three calls, all in `worker/claude.js`, all on `claude-haiku-5-5` with `effort: low`
 and a JSON schema output: smart add (due date + size), prioritize (top 3 + first step),
 break it down (3 to 5 steps stored as a checklist in `items.steps`, JSON `[{t, done}]`, added by `migrations/0002_steps.sql`; the task text stays as the heading). Each returns `null` on any failure and the
-caller carries on: no date, or `plainPick` (due soonest, then oldest; `worker/index.js:41`).
+caller carries on: no date, or `plainPick` (due soonest, then oldest; `worker/index.js:53`).
 
-> ⚠️ Haiku 5.5 thinks by default and thinking counts toward `max_tokens`, so keep the 2000 cap (`worker/claude.js:6`). A small cap ends in `stop_reason: max_tokens` with no text.
+> ⚠️ Haiku 5.5 thinks by default and thinking counts toward `max_tokens`, so keep the 2000 cap (`worker/claude.js:12`). A small cap ends in `stop_reason: max_tokens` with no text.
 
 Deadlines also come from a built-in reader, `worker/dates.js` (`readDeadline`): "tomorrow 3pm",
 "12/1", "by friday", "dec 5th", "in 3 days", "eod", "next week". It runs with no Claude key, and
@@ -84,14 +86,22 @@ change a task's text.
 
 > ⚠️ On a text edit, a date found in the new text replaces the old one (`body.edit`). On add it only fills a blank. Changing the due date clears `reminded_at` so the new time gets its reminder.
 
-> ⚠️ Smart add only fills blanks (`worker/index.js:111`). It runs after the item is saved, so it must never overwrite a date or size the user already set by hand.
+> ⚠️ Smart add only fills blanks (`worker/index.js:128`). It runs after the item is saved, so it must never overwrite a date or size the user already set by hand.
 
 `backfill` (`worker/index.js`) is a one-time catch-up run from the cron: it sizes to-dos that were
 added before the Claude key existed, up to 8 per tick, then sets `settings.backfill = 'done'` and stops.
 
 > ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
 
-> ⚠️ Step ticks go through `saveSteps` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveSteps` chains the PATCHes and ignores the replies.
+`sizeNew` (`worker/index.js:330`) is the lasting version, for to-dos that never went through `/smart` (the dashboard inserts
+straight into D1). Each cron run it takes up to 3 open to-dos that are 10 minutes to 2 days old with no size, and shares
+`sizeRow` with the backfill, so it also fills a blank date from the text. It only starts once `settings.backfill` is `done`.
+
+> ⚠️ `sizeNew` gives each to-do one try, even a failed one. Tried ids go in `settings.size_tried` **before** the Claude call, so a crash can't cause a retry, and are kept until the to-do is older than 2 days. Pruning them sooner (say, when the item is done) would allow a second try.
+
+> ⚠️ `sizeRow` checks for blanks inside the `UPDATE` itself, not only when reading: you may set a size or date while Claude is thinking. Keep the `size IS NULL` and `COALESCE(due, …)` guards.
+
+> ⚠️ Step ticks and Reset choices go through `saveInOrder` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveInOrder` chains the PATCHes and ignores the replies.
 
 **Push back** sets `items.snoozed_until` (a local `YYYY-MM-DD`, `migrations/0003_snooze.sql`). Until that day
 the to-do sits in a folded "Pushed back" section and is left out of the list, the tab count, Prioritize, the
@@ -100,6 +110,17 @@ morning top 3 and the "Still want this?" nudge (`openTodos` and the stale query 
 
 > ⚠️ "Pushed until X" is compared as a local date string against today's local date, on the server too (`L.date`). Never compare it with UTC dates or timestamps, or tasks come back a day early or late.
 
+**Reset** (`public/app.js`, `resetChoice` and `renderReset`) goes through old to-dos one at a time. Stale = open `todo`, not
+pushed back past today, and created and last touched at least 14 days ago. The To-do tab shows a "Reset" link only when
+there are any; it takes the 5 oldest. "Do it this week" sets `due` to the coming Sunday (today on a Sunday, date only),
+"Next month" pushes back 28 days with the same deadline rule as Push back, "Drop it" is `remove()`. Undo goes back to
+that card. Offline works like the rest of the app: the change shows, a toast says it couldn't save, and the next load
+brings back what the server has.
+
+> ⚠️ A `PATCH` normally sets `touched_at` to now and clears `ask_open` and (with `due`) `reminded_at`. Reset's Undo sends `touchedAt`, `askOpen` and `remindedAt` so the row ends up exactly as it was. Without them the to-do would stop being stale after an Undo, and a due-time reminder could fire twice.
+
+> ⚠️ Reset ignores a second choice within half a second. The next card's buttons land in the same spot, so a double tap on "Drop it" would delete two to-dos and leave Undo for only one.
+
 Items have three kinds (`kindOf` in `worker/index.js`): `todo` (the daily list), `idea` (Ideas tab,
 maybes) and `goal` (Long term tab: real goals, not now). Ideas and goals never get reminders and are
 left out of Prioritize, the morning top 3, nudges and backfill, because those all query `kind = 'todo'`.
@@ -107,7 +128,15 @@ Goals can carry a steps checklist and be marked done. Add-box prefixes: `idea:`,
 
 > ⚠️ Every server query that feeds reminders or Prioritize filters `kind = 'todo'`. If a new kind should get reminders, those queries must change too; it doesn't happen by itself.
 
-> ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:69`). Model output is checked against the list; never trust an id from the model.
+> ⚠️ Prioritize sends items as numbers `1..n`, not ids, and maps them back (`worker/claude.js:89`). Model output is checked against the list; never trust an id from the model.
+
+## Tests
+
+`npm test` runs `test/*.test.js` with Node's built-in runner. `test/helpers.js` applies the migrations to a fresh local
+D1 in a temp folder, imports the real Worker, and runs the real `public/app.js` in a small fake page. Claude is mocked
+and any other outside request throws, so no keys are needed.
+
+> ⚠️ The fake page has no layout, real focus or CSS. Changes to how something looks, or to touch and keyboard handling, still need a browser.
 
 ## Time zones
 

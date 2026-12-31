@@ -10,7 +10,7 @@ sources:
   - code: wrangler.jsonc
   - code: scripts/vapid.mjs
   - code: worker/index.js
-verified_at: 78bbc30
+verified_at: 1bc89a9
 ---
 
 The user-facing steps (dashboard clicks, devices, rotating keys) are in the repository
