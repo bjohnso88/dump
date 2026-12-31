@@ -25,6 +25,10 @@ Run wrangler with placeholders; the proxy swaps in the real token:
 
 `CLOUDFLARE_API_TOKEN=proxy-injected CLOUDFLARE_ACCOUNT_ID=e9bd30b479e4e0b5fd5b0b1ee9dc6367 npx wrangler deploy`
 
+That keeps the values already on the Worker. On the Mac use `npm run deploy`, which also sends the
+current values from Infisical `prod`. The first deploy after 2026-12-22 must be that one: it moves
+`VAPID_SUBJECT` from a plain var to a secret.
+
 > ⚠️ Don't switch back to Workers Static Assets (an `assets` block in `wrangler.jsonc`). Its upload step uses its own one-time JWT in `Authorization`, which the proxy overwrites with the saved token, and the deploy fails with 401. See [[overview]].
 
 > ⚠️ The D1 schema was applied through the Cloudflare API, with a matching row added to `d1_migrations`. `wrangler d1 migrations apply dump --remote` therefore only runs new files. Never re-run `migrations/0001_init.sql` by hand: it has no `IF NOT EXISTS`.
@@ -75,15 +79,15 @@ allfood and bix-memory use. This folder is linked to its own Infisical project b
 
 | Name | Kind | Set by |
 |---|---|---|
-| `AUTH_TOKEN` | Worker secret | the user, in the dashboard |
-| `ANTHROPIC_API_KEY` | Worker secret | the user, in the dashboard |
+| `AUTH_TOKEN` | Worker secret | `key AUTH_TOKEN`, then `npm run deploy` |
+| `ANTHROPIC_API_KEY` | Worker secret | `key ANTHROPIC_API_KEY`, then `npm run deploy` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Worker secrets | made by `scripts/vapid.mjs`, set with `wrangler secret bulk` from a temp file that was shredded |
-| `VAPID_SUBJECT` | plain var in `wrangler.jsonc` | repo |
+| `VAPID_SUBJECT` | Worker secret (not sensitive) | Infisical |
 
 For local dev the same four secrets come from the Infisical project `dump`
 (`673c621d-4379-4065-a44c-b98c13fa7155`), read into `.dev.vars` by `npm run dev`.
 
-> ⚠️ Never print, log, commit or paste a key value. Generate VAPID keys straight into `wrangler secret bulk` from a file in the scratchpad, then delete the file. Ask the user to type `AUTH_TOKEN` and `ANTHROPIC_API_KEY` into the dashboard themselves.
+> ⚠️ Never print, log, commit or paste a key value. Generate VAPID keys straight into `wrangler secret bulk` from a file in the scratchpad, then delete the file. Ask the user to type `AUTH_TOKEN` and `ANTHROPIC_API_KEY` into the hidden `key` prompt themselves.
 
 > ⚠️ With no `AUTH_TOKEN` set, every API call returns 401 (`worker/index.js` `authed`). That is the safe default, not a bug.
 
