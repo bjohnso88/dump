@@ -2,7 +2,7 @@
 title: How Dump fits together
 type: architecture
 created: 2026-11-27
-updated: 2026-12-31
+updated: 2027-01-01
 sources:
   - code: wrangler.jsonc
   - code: worker/static.js
@@ -18,7 +18,7 @@ sources:
   - code: public/style.css
   - code: test/contract.test.js
   - code: test/helpers.js
-verified_at: 47f92f9
+verified_at: 0dbd15d
 ---
 
 One Cloudflare Worker named `dump` does everything: it serves the app from `public/`
@@ -64,6 +64,8 @@ anything finished in the last 8 days.
 
 > ⚠️ `load()` must skip ids in `pendingDel`, or a re-fetch during the Undo window brings a deleted item back. `pagehide` sends pending deletes with `fetch(..., { keepalive: true })`.
 
+> ⚠️ `load()` waits for `saves` and fetches again if one started meanwhile. `saveInOrder` ignores the server's replies, so without this an older list arriving late hid a Reset choice or step tick until the next refresh.
+
 > ⚠️ `POST /api/items` is `INSERT OR IGNORE` by id, so retrying a queued add is safe. Keep it idempotent; the queue relies on it.
 
 > ⚠️ v1 kept everything in `localStorage['dump']` on one device. `load()` uploads it once via `/api/import` and renames the key to `dump-v1-backup` (`public/app.js:139`). Don't remove that until every device has opened v2.
@@ -93,13 +95,13 @@ added before the Claude key existed, up to 8 per tick, then sets `settings.backf
 
 > ⚠️ Backfill reads dates relative to the task's `created_at`, not today, so "tomorrow" in a task written last week stays last week's tomorrow. A deadline that already passed gets `reminded_at` set so it never pings. Tasks Claude can't size go in `settings.backfill_skip` so they aren't retried every 5 minutes.
 
-`sizeNew` (`worker/index.js:330`) is the lasting version, for to-dos that never went through `/smart` (the dashboard inserts
+`sizeNew` (`worker/index.js:333`) is the lasting version, for to-dos that never went through `/smart` (the dashboard inserts
 straight into D1). Each cron run it takes up to 3 open to-dos that are 10 minutes to 2 days old with no size, and shares
 `sizeRow` with the backfill, so it also fills a blank date from the text. It only starts once `settings.backfill` is `done`.
 
 > ⚠️ `sizeNew` gives each to-do one try, even a failed one. Tried ids go in `settings.size_tried` **before** the Claude call, so a crash can't cause a retry, and are kept until the to-do is older than 2 days. Pruning them sooner (say, when the item is done) would allow a second try.
 
-> ⚠️ `sizeRow` checks for blanks inside the `UPDATE` itself, not only when reading: you may set a size or date while Claude is thinking. Keep the `size IS NULL` and `COALESCE(due, …)` guards.
+> ⚠️ `sizeRow` checks for blanks inside the `UPDATE` itself, not only when reading: you may set a size or date while Claude is thinking. Keep the `size IS NULL` and `due IS NULL` guards. The `touched_at` check is there because a blank date may be one you removed: once a to-do has been edited, only its size is filled.
 
 > ⚠️ Step ticks and Reset choices go through `saveInOrder` (`public/app.js`), not `change`. `change` merges each server reply back in, so with quick taps a slower reply to tap 1 overwrote tap 2 and a step was lost. `saveInOrder` chains the PATCHes and ignores the replies.
 

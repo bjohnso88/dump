@@ -2,7 +2,7 @@
 title: Deploy and keys
 type: operation
 created: 2026-11-27
-updated: 2026-12-31
+updated: 2027-01-01
 sources:
   - code: README.md
   - code: package.json
@@ -10,7 +10,7 @@ sources:
   - code: wrangler.jsonc
   - code: scripts/vapid.mjs
   - code: worker/index.js
-verified_at: 47f92f9
+verified_at: 0dbd15d
 ---
 
 The user-facing steps (dashboard clicks, devices, rotating keys) are in the repository
@@ -88,6 +88,8 @@ For local dev the same five secrets come from the Infisical project `dump`
 (`673c621d-4379-4065-a44c-b98c13fa7155`), read into `.dev.vars` by `npm run dev`.
 
 > ⚠️ Never print, log, commit or paste a key value. Generate VAPID keys straight into `wrangler secret bulk` from a file in the scratchpad, then delete the file. Ask the user to type `AUTH_TOKEN` and `ANTHROPIC_API_KEY` into the hidden `key` prompt themselves.
+
+> ⚠️ Don't change a secret in the Cloudflare dashboard. The next `npm run deploy` overwrites it with the Infisical value, so a leaked key you replaced there would work again.
 
 > ⚠️ With no `AUTH_TOKEN` set, every API call returns 401 (`worker/index.js` `authed`). That is the safe default, not a bug.
 

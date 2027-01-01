@@ -53,7 +53,7 @@ Without `delay` it pushes at once and returns each push service's answer.
 > ⚠️ iPhone push only works from the home-screen install, and iOS shows no notification action buttons. That is why Do it / Break it down / Drop live in the app, not in the notification.
 
 `public/sw.js` shows the notification and focuses or opens the app on tap. The app
-re-posts its subscription on every load (`checkPush`, `public/app.js:863`) so a wiped
+re-posts its subscription on every load (`checkPush`, `public/app.js:865`) so a wiped
 `subs` table heals itself. "Turn on reminders" sends `hello: true`, which triggers a
 "Reminders are on." test push.
 

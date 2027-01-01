@@ -71,3 +71,8 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-31] docs | Infisical secrets merged into the Reset branch
 
 - `VAPID_SUBJECT` is a secret now, so there are five: fixed the wording in [[deploy-and-keys]], [[reminders]] and the README. Rechecked [[overview]]; nothing to change.
+
+## [2027-01-01] fix | late refresh, removed dates, key steps
+
+- `load()` no longer lets an older list hide a Reset choice or step tick; cron sizing no longer restores a date you removed ([[overview]]).
+- README: secrets are changed with `key` and `npm run deploy`, not in the dashboard ([[deploy-and-keys]]).

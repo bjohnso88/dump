@@ -71,32 +71,31 @@ There are five keys. None of them is in this repository, and none should ever be
 
 | Key | What it does | Where it lives | Who makes it |
 |---|---|---|---|
-| `AUTH_TOKEN` | Your login key. Paste it into Dump once per device | Worker secret, and in each browser you unlocked | You (any long random text) |
-| `ANTHROPIC_API_KEY` | Lets Dump call Claude (smart dates, Prioritize, Break it down) | Worker secret | You, at console.anthropic.com → API Keys |
-| `VAPID_PUBLIC_KEY` | Push notifications, public half. The app reads it from the server | Worker secret | Already made (`npm run vapid`) |
-| `VAPID_PRIVATE_KEY` | Push notifications, private half. Signs every push | Worker secret | Already made, nobody has seen it |
+| `AUTH_TOKEN` | Your login key. Paste it into Dump once per device | Infisical → Worker secret, and in each browser you unlocked | You (any long random text) |
+| `ANTHROPIC_API_KEY` | Lets Dump call Claude (smart dates, Prioritize, Break it down) | Infisical → Worker secret | You, at console.anthropic.com → API Keys |
+| `VAPID_PUBLIC_KEY` | Push notifications, public half. The app reads it from the server | Infisical → Worker secret | Already made (`npm run vapid`) |
+| `VAPID_PRIVATE_KEY` | Push notifications, private half. Signs every push | Infisical → Worker secret | Already made, nobody has seen it |
 | Cloudflare API token | Lets Claude (or you) run `wrangler deploy` | Cloudflare dashboard → My Profile → API Tokens. A copy is saved in the "dump" cloud environment for Claude sessions | You made it |
 
-### Set your two secrets (Cloudflare dashboard, about 3 minutes)
+### Set your two secrets (on your Mac, about 3 minutes)
 
-1. Go to https://dash.cloudflare.com → **Workers & Pages** → **dump** → **Settings** → **Variables and Secrets**.
-2. Click **+ Add**. Type: **Secret**. Name: `AUTH_TOKEN`. Value: a long random key
+All the Worker's secrets live in Infisical, and `npm run deploy` sends them to Cloudflare. Don't set them in the
+Cloudflare dashboard: the next deploy would put the Infisical value back, even a leaked one you had replaced.
+
+1. In this folder, run `key AUTH_TOKEN` and paste a long random key at the hidden prompt
    (a password manager's generator is perfect, 30+ characters). Save it in your password manager too.
-3. Click **+ Add** again. Type: **Secret**. Name: `ANTHROPIC_API_KEY`. Value: your Claude API key
+2. Run `key ANTHROPIC_API_KEY` and paste your Claude API key
    (https://console.anthropic.com → **API Keys** → **Create Key**).
-4. Click **Deploy** (or **Save and deploy**) so the Worker picks them up.
-
-Leave the existing secrets and the `VAPID_SUBJECT` secret alone. Don't change the type of anything
-from Secret to Text: Text values are visible to anyone with dashboard access.
+3. Run `npm run deploy`.
 
 ### If you need to change or lose a key
 
-- **Forgot `AUTH_TOKEN`, or think someone saw it:** set a new value in the dashboard (same place, edit
-  `AUTH_TOKEN`). Every device shows the key screen again; paste the new one. Your list is not affected.
-- **New Claude key:** create it at console.anthropic.com, update `ANTHROPIC_API_KEY` in the dashboard,
+- **Forgot `AUTH_TOKEN`, or think someone saw it:** run `key AUTH_TOKEN` with a new value, then
+  `npm run deploy`. Every device shows the key screen again; paste the new one. Your list is not affected.
+- **New Claude key:** create it at console.anthropic.com, run `key ANTHROPIC_API_KEY`, then `npm run deploy`,
   then delete the old key in the Anthropic console.
-- **VAPID keys:** don't change them unless you have to. If you do (`npm run vapid`, then update both
-  secrets), every device has to tap **Turn on reminders** again.
+- **VAPID keys:** don't change them unless you have to. If you do (`npm run vapid`, save both with `key`,
+  then `npm run deploy`), every device has to tap **Turn on reminders** again.
 - **Cloudflare token leaked or no longer wanted:** delete it at dash.cloudflare.com → My Profile →
   API Tokens. Also remove it from the "dump" cloud environment (claude.ai/code → environment menu →
   **dump** → Edit → Network secrets). Make a new one the same way if you want to deploy again.
@@ -126,9 +125,9 @@ npm install
 npx wrangler login
 ```
 ```bash
-npx wrangler deploy
+npm run deploy
 ```
-Deploys keep your secrets and your data. The database already exists, so you only run a migration
+This also sends the secrets from Infisical `prod`. Deploys never touch your data. The database already exists, so you only run a migration
 when a new file appears in `migrations/`:
 ```bash
 npx wrangler d1 migrations apply dump --remote
@@ -146,24 +145,21 @@ Only needed if you ever move Dump to a different Cloudflare account.
 
 1. `npx wrangler d1 create dump`, then paste the printed `database_id` into `wrangler.jsonc`.
 2. `npx wrangler d1 migrations apply dump --remote`
-3. `npx wrangler deploy` (say yes if it offers to create the Worker).
-4. `npm run vapid`, then `npx wrangler secret put VAPID_PUBLIC_KEY` and
-   `npx wrangler secret put VAPID_PRIVATE_KEY` with the two values it printed.
-5. Set `AUTH_TOKEN` and `ANTHROPIC_API_KEY` as in "Set your two secrets" above.
-6. Change the domain in `wrangler.jsonc` (`routes`) if it isn't on bixjohnson.com.
+3. Change the domain in `wrangler.jsonc` (`routes`) if it isn't on bixjohnson.com.
+4. `npm run vapid`, then save the two values it printed with `key VAPID_PUBLIC_KEY` and `key VAPID_PRIVATE_KEY`.
+   Save your site's address (`https://...`) with `key VAPID_SUBJECT`.
+5. Save `AUTH_TOKEN` and `ANTHROPIC_API_KEY` as in "Set your two secrets" above, then `npm run deploy`.
 
 ## Run it locally
-```bash
-printf 'AUTH_TOKEN=testkey\n' > .dev.vars
-```
 ```bash
 npx wrangler d1 migrations apply dump --local
 ```
 ```bash
 npm run dev
 ```
-Open http://localhost:8787 and use `testkey`. Trigger the cron by hand at
-http://localhost:8787/__scheduled. Add `ANTHROPIC_API_KEY=...` to `.dev.vars` to try the Claude parts. `.dev.vars` is gitignored;
+`npm run dev` writes `.dev.vars` from Infisical `dev` each time, so don't edit that file. Open http://localhost:8787 and use the
+`AUTH_TOKEN` saved there. Trigger the cron by hand at
+http://localhost:8787/__scheduled. The Claude parts need `ANTHROPIC_API_KEY` in Infisical `dev`. `.dev.vars` is gitignored;
 never commit it.
 
 Tests need no keys and never touch the live database:
