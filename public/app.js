@@ -143,7 +143,9 @@ async function load() {
   await flushQueue();
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const s = await api('GET', '/state?tz=' + encodeURIComponent(tz));
+    let s, seen;
+    // Wait for saves first, and ask again if you tapped something meanwhile, so an older list never hides it.
+    do { await (seen = saves); s = await api('GET', '/state?tz=' + encodeURIComponent(tz)); } while (saves !== seen);
     items = s.items.filter((i) => !pendingDel.has(i.id));
     for (const q of queue) if (!find(q.id)) items.push({ ...q, doneAt: null, due: null, size: null });
     pick = s.pick && dayKey(s.pick.at) === today() ? s.pick : null;

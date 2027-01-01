@@ -102,14 +102,10 @@ test('never overwrites a due date that is set, even in the past', async () => {
 test('never overwrites a size or date set while Claude was thinking', async () => {
   for (const id of ['a', 'b']) await db.insert({ id, text: id, created_at: NOW - DAY });
   // The edits land between reading the rows and writing the answer.
-  const slow = { ...env, DB: { prepare: (q) => {
-    const st = env.DB.prepare(q);
-    if (!q.startsWith('UPDATE items')) return st;
-    return { bind: (...v) => ({ run: async () => {
-      await env.DB.prepare("UPDATE items SET size = 'big' WHERE id = 'a'").run();
-      await env.DB.prepare("UPDATE items SET due = '2026-07-01' WHERE id = 'b'").run();
-      return st.bind(...v).run();
-    } }) };
+  const slow = { ...env, DB: { prepare: (q) => env.DB.prepare(q), batch: async (writes) => {
+    await env.DB.prepare("UPDATE items SET size = 'big' WHERE id = 'a'").run();
+    await env.DB.prepare("UPDATE items SET due = '2026-07-01' WHERE id = 'b'").run();
+    return env.DB.batch(writes);
   } } };
   calls = mockClaude(() => ({ due_date: '2026-06-20', due_time: '', size: 'quick' }));
   await sizeNew(slow, NOW);
@@ -155,4 +151,11 @@ test('the cron runs reminders, the backfill and sizing', async () => {
   await worker.default.scheduled({}, env, { waitUntil: (p) => { done = p; } });
   await done;
   assert.equal((await db.row('a')).size, 'quick');
+});
+
+test('a date you removed does not come back, but the size is still filled', async () => {
+  await db.insert({ id: 'a', text: 'call the plumber friday', created_at: NOW - 20 * MIN, touched_at: NOW - 15 * MIN });
+  await sizeNew(env, NOW);
+  const r = await db.row('a');
+  assert.deepEqual([r.size, r.due, r.due_at], ['quick', null, null]);
 });

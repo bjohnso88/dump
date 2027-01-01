@@ -212,3 +212,22 @@ test('a to-do finished on another device is skipped', async () => {
   await app.run('load()');
   assert.equal(app.card(), 'task b');
 });
+
+test('a list refresh that was already on its way does not undo a choice', async () => {
+  await db.insert({ id: 'a', text: 'fix the gate', created_at: OLD });
+  const app = await openApp(db.env);
+  await app.tap('Reset');
+  // The server reads the list before the tap, but its answer arrives after the save.
+  let arrive;
+  const late = new Promise((r) => { arrive = r; });
+  let read;
+  const wasRead = new Promise((r) => { read = r; });
+  app.net.onReply = async (path) => { if (path.startsWith('/api/state')) { read(); await late; } };
+  const loading = app.run('load()');
+  await wasRead;
+  await app.tap('Next month');
+  arrive();
+  await loading;
+  assert.equal(app.run("find('a').snoozedUntil"), (await db.row('a')).snoozed_until);
+  assert.equal(app.run('staleTodos().length'), 0);
+});

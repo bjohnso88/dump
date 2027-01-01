@@ -101,7 +101,9 @@ export async function openApp(env) {
     fetch: async (path, init) => {
       if (net.offline) throw new TypeError('Failed to fetch');
       sent.push(`${init.method} ${path.split('?')[0]}`);
-      return worker.default.fetch(new Request('http://dump.test' + path, init), env, { waitUntil() {} });
+      const res = await worker.default.fetch(new Request('http://dump.test' + path, init), env, { waitUntil() {} });
+      await net.onReply?.(path); // lets a test hold a reply back
+      return res;
     },
   });
   ctx.window = { addEventListener: (name, fn) => { events[name] = fn; } };

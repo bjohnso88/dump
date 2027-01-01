@@ -284,7 +284,8 @@ export async function tick(env, now = Date.now()) {
 
 // Size one to-do with Claude, and fill in a date if its text names one. Dates are read relative to
 // when it was written, not today. Only fills blanks, checked again at write time because you may
-// have edited it while Claude was thinking. Returns false when Claude couldn't size it.
+// have edited it while Claude was thinking. A to-do edited since it was added gets no date: you may
+// have removed it on purpose. Returns false when Claude couldn't size it.
 async function sizeRow(env, row, tz, now) {
   const L = localParts(row.created_at, tz);
   const got = await smartParse(env, row.text, L, tz);
@@ -293,10 +294,12 @@ async function sizeRow(env, row, tz, now) {
   const dueAt = dueToUtc(due, tz);
   // A deadline that already passed gets no "Now-ish" ping.
   const past = dueAt != null && dueAt < now;
-  await env.DB.prepare(`UPDATE items SET size = ?1, due = COALESCE(due, ?2),
-      due_at = CASE WHEN due IS NULL THEN ?3 ELSE due_at END,
-      reminded_at = CASE WHEN due IS NULL AND ?4 THEN ?5 ELSE reminded_at END
-    WHERE id = ?6 AND size IS NULL`).bind(got.size, due, dueAt, past ? 1 : 0, now, row.id).run();
+  await env.DB.batch([
+    // The minute covers a server stamp slightly later than the phone's.
+    env.DB.prepare(`UPDATE items SET due = ?, due_at = ?, reminded_at = ?
+      WHERE id = ? AND size IS NULL AND due IS NULL AND touched_at <= created_at + 60000`).bind(due, dueAt, past ? now : null, row.id),
+    env.DB.prepare('UPDATE items SET size = ? WHERE id = ? AND size IS NULL').bind(got.size, row.id),
+  ]);
   return true;
 }
 
