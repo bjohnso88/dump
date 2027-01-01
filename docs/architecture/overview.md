@@ -18,7 +18,7 @@ sources:
   - code: public/style.css
   - code: test/contract.test.js
   - code: test/helpers.js
-verified_at: 1bc89a9
+verified_at: 47f92f9
 ---
 
 One Cloudflare Worker named `dump` does everything: it serves the app from `public/`

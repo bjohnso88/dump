@@ -86,7 +86,7 @@ There are five keys. None of them is in this repository, and none should ever be
    (https://console.anthropic.com → **API Keys** → **Create Key**).
 4. Click **Deploy** (or **Save and deploy**) so the Worker picks them up.
 
-Leave the existing secrets and the `VAPID_SUBJECT` variable alone. Don't change the type of anything
+Leave the existing secrets and the `VAPID_SUBJECT` secret alone. Don't change the type of anything
 from Secret to Text: Text values are visible to anyone with dashboard access.
 
 ### If you need to change or lose a key

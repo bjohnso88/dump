@@ -67,3 +67,7 @@ Append-only. Newest entries at the bottom.
 - First tests: `npm test`. `test/contract.test.js` guards the `items` columns the separate dashboard uses.
 - Toasts with Undo wrapped at half the screen width on a phone and clipped their text; they now use the full width.
 - Checked locally only (tests, and headless Chrome at 390px, light and dark). Not deployed.
+
+## [2026-12-31] docs | Infisical secrets merged into the Reset branch
+
+- `VAPID_SUBJECT` is a secret now, so there are five: fixed the wording in [[deploy-and-keys]], [[reminders]] and the README. Rechecked [[overview]]; nothing to change.
