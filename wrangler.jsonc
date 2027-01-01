@@ -16,6 +16,8 @@
   // Every 5 minutes. All the quiet-hours / daily-cap logic lives in worker/index.js.
   "triggers": { "crons": ["*/5 * * * *"] },
   "routes": [{ "pattern": "dump.bixjohnson.com", "custom_domain": true }],
-  "vars": { "VAPID_SUBJECT": "https://dump.bixjohnson.com" },
+  // Every value comes from Infisical: `npm run dev` writes .dev.vars from the dev
+  // environment, `npm run deploy` pushes the prod environment to Cloudflare secrets.
+  "secrets": { "required": ["AUTH_TOKEN", "VAPID_PRIVATE_KEY", "VAPID_PUBLIC_KEY", "VAPID_SUBJECT", "ANTHROPIC_API_KEY"] },
   "observability": { "enabled": true }
 }
