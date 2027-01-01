@@ -32,7 +32,7 @@ const kindOf = (k) => (k === 'idea' || k === 'goal' ? k : 'todo');
 const toItem = (r) => r && ({
   id: r.id, text: r.text, kind: r.kind, createdAt: r.created_at, doneAt: r.done_at,
   due: r.due, size: r.size, touchedAt: r.touched_at, askOpen: !!r.ask_open, steps: parseSteps(r.steps),
-  snoozedUntil: r.snoozed_until || null,
+  snoozedUntil: r.snoozed_until || null, remindedAt: r.reminded_at,
 });
 function parseSteps(v) {
   try { const a = JSON.parse(v || 'null'); return Array.isArray(a) && a.length ? a : null; } catch { return null; }
@@ -144,8 +144,9 @@ async function route(req, env, url, ctx) {
     }
 
     if (m === 'PATCH' && !mm[2]) {
-      const sets = ['touched_at = ?', 'ask_open = 0'];
-      const vals = [now];
+      // Any edit counts as a touch. Reset's Undo sends touchedAt, askOpen and remindedAt to put them back.
+      const sets = ['touched_at = ?', 'ask_open = ?'];
+      const vals = [Number(body.touchedAt) || now, body.askOpen ? 1 : 0];
       if ('text' in body && String(body.text).trim()) { sets.push('text = ?'); vals.push(String(body.text).trim().slice(0, 500)); }
       if ('kind' in body) { sets.push('kind = ?'); vals.push(kindOf(body.kind)); }
       if ('doneAt' in body) { sets.push('done_at = ?'); vals.push(body.doneAt ? Number(body.doneAt) : null); }
@@ -157,8 +158,8 @@ async function route(req, env, url, ctx) {
       }
       if ('due' in body) {
         const due = DUE_RE.test(body.due || '') ? body.due : null;
-        sets.push('due = ?', 'due_at = ?', 'reminded_at = NULL');
-        vals.push(due, dueToUtc(due, tz));
+        sets.push('due = ?', 'due_at = ?', 'reminded_at = ?');
+        vals.push(due, dueToUtc(due, tz), Number(body.remindedAt) || null);
       }
       await env.DB.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
       return json(toItem(await getRow(env, id)));
@@ -281,9 +282,29 @@ export async function tick(env, now = Date.now()) {
   return msg;
 }
 
+// Size one to-do with Claude, and fill in a date if its text names one. Dates are read relative to
+// when it was written, not today. Only fills blanks, checked again at write time because you may
+// have edited it while Claude was thinking. A to-do edited since it was added gets no date: you may
+// have removed it on purpose. Returns false when Claude couldn't size it.
+async function sizeRow(env, row, tz, now) {
+  const L = localParts(row.created_at, tz);
+  const got = await smartParse(env, row.text, L, tz);
+  if (!got?.size) return false;
+  const due = got.due ?? readDeadline(row.text, L);
+  const dueAt = dueToUtc(due, tz);
+  // A deadline that already passed gets no "Now-ish" ping.
+  const past = dueAt != null && dueAt < now;
+  await env.DB.batch([
+    // The minute covers a server stamp slightly later than the phone's.
+    env.DB.prepare(`UPDATE items SET due = ?, due_at = ?, reminded_at = ?
+      WHERE id = ? AND size IS NULL AND due IS NULL AND touched_at <= created_at + 60000`).bind(due, dueAt, past ? now : null, row.id),
+    env.DB.prepare('UPDATE items SET size = ? WHERE id = ? AND size IS NULL').bind(got.size, row.id),
+  ]);
+  return true;
+}
+
 // One-time catch-up: give older to-dos (added before the Claude key existed) a size, and a
-// date if their text names one. Dates are read relative to when the task was written, not today.
-// Runs a few per cron tick, sends nothing, and switches itself off when nothing is left.
+// date if their text names one. Runs a few per cron tick, sends nothing, and switches itself off when nothing is left.
 export async function backfill(env, now = Date.now()) {
   const s = await getSettings(env);
   if (s.backfill === 'done' || !env.ANTHROPIC_API_KEY) return 'off';
@@ -299,19 +320,35 @@ export async function backfill(env, now = Date.now()) {
   }
   let sized = 0;
   for (const row of batch) {
-    const L = localParts(row.created_at, tz);
-    const got = await smartParse(env, row.text, L, tz);
-    if (!got?.size) { skip.push(row.id); continue; } // don't retry this one forever
-    const due = row.due ?? got.due ?? readDeadline(row.text, L);
-    const dueAt = dueToUtc(due, tz);
-    // A deadline that already passed gets no "Now-ish" ping.
-    const past = dueAt != null && dueAt < now;
-    await env.DB.prepare(`UPDATE items SET size = ?, due = ?, due_at = ?, reminded_at = ? WHERE id = ? AND size IS NULL`)
-      .bind(got.size, due, dueAt, past ? now : row.reminded_at, row.id).run();
-    sized++;
+    if (await sizeRow(env, row, tz, now)) sized++;
+    else skip.push(row.id); // don't retry this one forever
   }
   await setSetting(env, 'backfill_skip', JSON.stringify(skip));
   return { sized, skipped: batch.length - sized };
+}
+
+// To-dos that arrive without smart add (the dashboard writes straight to D1) get a size here.
+// Up to 3 per run, 10 minutes to 2 days old, one try each. Waits until the backfill above is done,
+// because that covers the same to-dos while it is still running.
+export async function sizeNew(env, now = Date.now()) {
+  const s = await getSettings(env);
+  if (s.backfill !== 'done' || !env.ANTHROPIC_API_KEY) return 'off';
+  const tz = safeTz(s.tz);
+  const from = now - 2 * DAY;
+  const skip = JSON.parse(s.backfill_skip || '[]');
+  // { id: created_at } of everything tried. Once too old to be picked again, it can be forgotten.
+  const tried = Object.fromEntries(Object.entries(JSON.parse(s.size_tried || '{}')).filter(([, at]) => at >= from));
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM items WHERE kind = 'todo' AND done_at IS NULL AND size IS NULL
+     AND created_at >= ? AND created_at <= ? ORDER BY created_at`).bind(from, now - 10 * 60000).all();
+  const batch = results.filter((r) => !(r.id in tried) && !skip.includes(r.id)).slice(0, 3);
+  let sized = 0;
+  for (const row of batch) {
+    tried[row.id] = row.created_at;
+    await setSetting(env, 'size_tried', JSON.stringify(tried)); // before the call, so a crash still counts as the one try
+    if (await sizeRow(env, row, tz, now)) sized++;
+  }
+  return { sized, failed: batch.length - sized };
 }
 
 export default {
@@ -354,6 +391,7 @@ export default {
     ctx.waitUntil((async () => {
       console.log('tick', JSON.stringify(await tick(env)));
       console.log('backfill', JSON.stringify(await backfill(env)));
+      console.log('size', JSON.stringify(await sizeNew(env)));
     })());
   },
 };

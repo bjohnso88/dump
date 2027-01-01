@@ -3,7 +3,7 @@
 
 // ---------- Data ----------
 // Item: { id, text, kind: 'todo'|'idea'|'goal' (goal = Long term tab), createdAt, doneAt, due: 'YYYY-MM-DD[THH:MM]'|null,
-//         size: 'quick'|'medium'|'big'|null, askOpen }
+//         size: 'quick'|'medium'|'big'|null, askOpen, touchedAt, remindedAt }
 let token = localStorage.getItem('dump-key');
 let items = JSON.parse(localStorage.getItem('dump-cache') || '[]');
 let queue = JSON.parse(localStorage.getItem('dump-queue') || '[]'); // adds that didn't reach the server yet
@@ -18,6 +18,7 @@ let busy = false;
 let laterOpen = false;   // keep the Later fold open while you edit inside it
 const kept = new Set();
 let query = '';          // what's typed in the search bar
+let reset = null;        // { ids, at, last } while the Reset flow is open
 const pendingDel = new Map(); // id -> { item, index, queued, timer }: deleted but still undoable
 const UNDO_MS = 10000;   // how long a toast with Undo stays up
 
@@ -68,7 +69,7 @@ async function change(item, patch) {
 
 // Deleting hides the item right away but only tells the server after a few seconds,
 // so the Undo in the toast can bring it back exactly as it was.
-function remove(id, msg = 'Deleted.') {
+function remove(id, msg = 'Deleted.', onUndo) {
   const index = items.findIndex((i) => i.id === id);
   if (index < 0) return;
   const item = items[index];
@@ -79,7 +80,7 @@ function remove(id, msg = 'Deleted.') {
   cache();
   const timer = setTimeout(() => commitDelete(id), UNDO_MS);
   pendingDel.set(id, { item, index, queued, timer });
-  toast(msg, { label: 'Undo', fn: () => undoDelete(id) });
+  toast(msg, { label: 'Undo', fn: () => { undoDelete(id); onUndo?.(); } });
 }
 
 function undoDelete(id) {
@@ -142,7 +143,9 @@ async function load() {
   await flushQueue();
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const s = await api('GET', '/state?tz=' + encodeURIComponent(tz));
+    let s, seen;
+    // Wait for saves first, and ask again if you tapped something meanwhile, so an older list never hides it.
+    do { await (seen = saves); s = await api('GET', '/state?tz=' + encodeURIComponent(tz)); } while (saves !== seen);
     items = s.items.filter((i) => !pendingDel.has(i.id));
     for (const q of queue) if (!find(q.id)) items.push({ ...q, doneAt: null, due: null, size: null });
     pick = s.pick && dayKey(s.pick.at) === today() ? s.pick : null;
@@ -163,16 +166,18 @@ const NICE = ['Nice job.', 'Done!', 'One less thing.', 'Look at you go.', 'Nice.
 // action: optional { label, fn } shown as a button in the toast (used for Undo).
 function toast(msg, action) {
   const t = $('#toast');
+  const hide = () => { t.classList.remove('show', 'act'); toast.action = null; };
+  toast.action = action;
   t.textContent = msg;
   t.classList.toggle('act', !!action);
   if (action) {
     const b = el('button', '', action.label);
-    b.onclick = (e) => { e.stopPropagation(); t.classList.remove('show', 'act'); action.fn(); };
+    b.onclick = (e) => { e.stopPropagation(); hide(); action.fn(); };
     t.append(b);
   }
   t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show', 'act'), action ? UNDO_MS : 3500);
+  toast.timer = setTimeout(hide, action ? UNDO_MS : 3500);
 }
 
 function el(tag, cls, text) {
@@ -213,12 +218,17 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 const nextMonday = () => inDays(((8 - new Date().getDay()) % 7) || 7);
 const isPushed = (i) => !!i.snoozedUntil && i.snoozedUntil > localDate();
 
-function pushBack(item, date) {
+function pushPatch(item, date) {
   const patch = { snoozedUntil: date };
   // A deadline before that day moves to it (same time), so its reminder fires when the task is back.
   if (item.due && item.due.slice(0, 10) < date) patch.due = date + item.due.slice(10);
+  return patch;
+}
+const pushedMsg = (date) => `Pushed back. It comes back ${dueLabel(date)}.`;
+
+function pushBack(item, date) {
   editing = null;
-  undoable(item, patch, `Pushed back. It comes back ${dueLabel(date)}.`);
+  undoable(item, pushPatch(item, date), pushedMsg(date));
 }
 
 // The small gray "tomorrow 3pm · quick" line. Tapping it (or the task) opens the edit panel.
@@ -389,16 +399,15 @@ async function breakDown(item) {
   render();
 }
 
-// Quick taps on steps: update here at once, and send the saves to the server one after another
-// without letting a slower reply overwrite a newer tap.
-let stepSaves = Promise.resolve();
-function saveSteps(item, steps) {
-  item.steps = steps;
-  item.askOpen = false;
+// Quick taps (steps, Reset): update here at once, and send the saves to the server one after
+// another without letting a slower reply overwrite a newer tap. A failed save keeps any Undo on screen.
+let saves = Promise.resolve();
+function saveInOrder(item, patch) {
+  Object.assign(item, { askOpen: false, touchedAt: Date.now() }, patch);
   cache();
   render();
-  stepSaves = stepSaves.then(() => api('PATCH', '/items/' + encodeURIComponent(item.id), { steps }))
-    .catch((e) => { if (e.message !== 'auth') toast("Couldn't save. Check your signal."); });
+  saves = saves.then(() => api('PATCH', '/items/' + encodeURIComponent(item.id), patch, true))
+    .catch((e) => { if (e.message !== 'auth') toast("Couldn't save. Check your signal.", toast.action); });
 }
 
 function checklist(item, readOnly) {
@@ -412,7 +421,7 @@ function checklist(item, readOnly) {
       line.onclick = (e) => {
         e.stopPropagation();
         const steps = item.steps.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
-        saveSteps(item, steps);
+        saveInOrder(item, { steps });
         if (!item.doneAt && steps.every((x) => x.done)) {
           toast('All steps done.', { label: 'Mark done', fn: () => toggleDone(item) });
         }
@@ -513,6 +522,74 @@ function staleCards(main) {
   }
 }
 
+// ---------- Reset: go through a few old to-dos, one at a time ----------
+const RESET_MS = 14 * 86400000;
+const RESET_MAX = 5;
+const isStale = (i) => i.kind === 'todo' && !i.doneAt && !isPushed(i)
+  && Math.max(i.createdAt, i.touchedAt ?? 0) <= Date.now() - RESET_MS;
+const staleTodos = () => items.filter(isStale).sort((a, b) => a.createdAt - b.createdAt).slice(0, RESET_MAX);
+const comingSunday = () => inDays((7 - new Date().getDay()) % 7); // today if it's Sunday
+
+// Redraw, then put the keyboard (and screen reader) on the new card, not on a button it could press by accident.
+function showReset() {
+  render();
+  $('#view .reset-text')?.focus();
+}
+
+function startReset() {
+  editing = null;
+  reset = { ids: staleTodos().map((i) => i.id), at: 0, last: 0 };
+  showReset();
+}
+
+// patch = what to change, null = drop it. Undo restores everything and goes back to that card.
+function resetChoice(item, patch, msg) {
+  const run = reset, at = run.at;
+  // The next card's buttons sit in the same spot, so a double tap would decide that one too.
+  if (Date.now() - run.last < 500) return;
+  run.last = Date.now();
+  const goBack = () => { if (reset === run) { run.at = at; showReset(); } };
+  run.at++;
+  if (!patch) remove(item.id, msg, goBack);
+  else {
+    const before = { touchedAt: item.touchedAt, askOpen: item.askOpen };
+    for (const k of Object.keys(patch)) before[k] = item[k] ?? null;
+    if ('due' in patch) before.remindedAt = item.remindedAt;
+    saveInOrder(item, patch);
+    toast(msg, { label: 'Undo', fn: () => {
+      const now = find(item.id);
+      if (now) { saveInOrder(now, before); toast('Undone.'); }
+      goBack();
+    } });
+  }
+  showReset();
+}
+
+function renderReset(main) {
+  // Skip anything finished, changed or deleted on another device since Reset was opened.
+  let item;
+  while (reset.at < reset.ids.length && !((item = find(reset.ids[reset.at])) && isStale(item))) { item = null; reset.at++; }
+  const card = el('div', 'reset');
+  const text = el('p', 'reset-text', item ? item.text : "Done. That's enough for today.");
+  text.tabIndex = -1;
+  if (!item) {
+    card.append(text, button('Back to the list', () => setView('todo'), 'quiet'));
+    return main.append(card);
+  }
+  const sunday = comingSunday(), later = inDays(28);
+  card.append(el('p', 'muted', `${reset.at + 1} of ${reset.ids.length}`), text);
+  const info = [dueLabel(item.due), item.size].filter(Boolean).join(' · ');
+  if (info) card.append(el('p', 'meta', info));
+  const row = el('div', 'row');
+  row.append(
+    button('Do it this week', () => resetChoice(item, { due: sunday }, `Okay. Due ${dueLabel(sunday)}.`)),
+    button('Next month', () => resetChoice(item, pushPatch(item, later), pushedMsg(later))),
+    button('Drop it', () => resetChoice(item, null, 'Dropped. No guilt.')),
+  );
+  card.append(row);
+  main.append(card);
+}
+
 function prioritizeBar(main) {
   const bar = el('div', 'row bar');
   if (busy) {
@@ -568,6 +645,7 @@ function renderTodo(main) {
 
   staleCards(main);
   if (list.some((i) => !i.doneAt)) prioritizeBar(main);
+  if (staleTodos().length) main.append(button('Reset', startReset, 'quiet'));
 
   if (!list.length) {
     main.append(empty(pushed.length ? 'Nothing for today.' : 'Nothing here. Type something up top.'));
@@ -749,6 +827,7 @@ function render() {
   if (!token) return renderKey(main);
   counts();
   if (query.trim()) return renderSearch(main);
+  if (reset) return renderReset(main);
   ({ todo: renderTodo, ideas: renderIdeas, goals: renderGoals, week: renderWeek, wrap: renderWrap })[view](main);
 }
 
@@ -771,6 +850,7 @@ function counts() {
 function setView(v) {
   view = v;
   editing = null;
+  reset = null;
   document.querySelectorAll('nav button').forEach((b) =>
     b.classList.toggle('on', b.dataset.view === v));
   render();

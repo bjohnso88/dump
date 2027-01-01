@@ -8,7 +8,7 @@ sources:
   - code: worker/oauth.js
   - code: worker/index.js
   - code: migrations/0004_oauth.sql
-verified_at: 64201f7
+verified_at: 1bc89a9
 ---
 
 Dump is also a remote MCP server at `https://dump.bixjohnson.com/mcp`, added in claude.ai as a

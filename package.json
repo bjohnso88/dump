@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test test/*.test.js",
     "dev": "npm run secrets:pull && wrangler dev --test-scheduled",
     "deploy": "infisical export --env=prod --format=json | jq 'map({key, value}) | from_entries' | wrangler deploy --secrets-file /dev/stdin",
     "vapid": "node scripts/vapid.mjs",
